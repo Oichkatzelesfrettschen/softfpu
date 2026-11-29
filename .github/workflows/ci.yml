@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
+
+  minimum-version:
+    name: Minimum Rust version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88
+      - run: cargo test
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+
+  docs:
+    name: Docs
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo doc --lib --no-deps
+
+  no-std:
+    name: Build without std
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabi, wasm32-unknown-unknown
+      - run: cargo build --lib --target thumbv7em-none-eabi
+      - run: cargo build --lib --target wasm32-unknown-unknown
+
+  testfloat:
+    name: TestFloat
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - id: berkeley
+        uses: actions/cache@v4
+        with:
+          path: berkeley/bin
+          key: testfloat-3e-8086-sse-${{ runner.os }}-${{ runner.arch }}
+      - name: Build testfloat_gen
+        if: steps.berkeley.outputs.cache-hit != 'true'
+        run: |
+          mkdir berkeley
+          cd berkeley
+          curl -LO https://www.jhauser.us/arithmetic/SoftFloat-3e.zip
+          curl -LO https://www.jhauser.us/arithmetic/TestFloat-3e.zip
+          sha256sum -c <<'SUMS'
+          21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746  SoftFloat-3e.zip
+          6d4bdf0096b48a653aa59fc203a9e5fe18b5a58d7a1b715107c7146776a0aad6  TestFloat-3e.zip
+          SUMS
+          unzip -q SoftFloat-3e.zip
+          unzip -q TestFloat-3e.zip
+          make -C SoftFloat-3e/build/Linux-x86_64-GCC
+          make -C TestFloat-3e/build/Linux-x86_64-GCC
+          mkdir bin
+          cp TestFloat-3e/build/Linux-x86_64-GCC/testfloat_gen bin/
+      - run: echo "$PWD/berkeley/bin" >> "$GITHUB_PATH"
+      - run: cargo test --release --test testfloat -- --ignored

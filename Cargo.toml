@@ -1,0 +1,27 @@
+[package]
+name = "softfpu"
+version = "0.1.0"
+categories = ["emulators", "mathematics", "no-std::no-alloc"]
+edition = "2024"
+keywords = ["floating-point", "x87", "softfloat", "ieee754", "emulation"]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/robertothais/softfpu"
+rust-version = "1.88"
+description = "Correctly rounded software floating point with x87 and SSE semantics, including x87 transcendentals that match Intel hardware"
+
+[lints.rust]
+unsafe_code = "forbid"
+unnameable_types = "warn"
+unreachable_pub = "warn"
+
+[lints.cargo]
+unused_dependencies = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+mod_module_files = "warn"
+cast_lossless = "warn"
+
+[dev-dependencies]
+proptest = "1.7"
