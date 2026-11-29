@@ -88,6 +88,8 @@ Each cell gives softfpu / Berkeley, rounded to the nearest tenth.
   timing is the mean of two runs, or of five on the Apple M3 Max, whose runs
   varied by up to 9%. A wasm32 timing is the mean of six runs. Throughput ratios
   divide Berkeley's mean time by softfpu's before rounding.
+- `cargo bench --bench operations` times softfpu's side on the same distribution
+  of operands.
 - Each run was pinned to one core, except on the Apple M3 Max.
 - The machines are an AMD EPYC Genoa cloud VM (Zen 4), an Intel Core i5-6200U
   (Skylake), an Intel N100 (Gracemont), a Raspberry Pi 5 (Cortex-A76) and an

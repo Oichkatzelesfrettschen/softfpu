@@ -26,3 +26,7 @@ cast_lossless = "warn"
 
 [dev-dependencies]
 proptest = "1.7"
+
+[[bench]]
+name = "operations"
+harness = false
