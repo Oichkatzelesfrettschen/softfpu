@@ -1,8 +1,10 @@
 # softfpu
 
 softfpu implements correctly rounded 32-, 64- and 80-bit floating-point
-arithmetic in safe Rust. It uses only `core`, has no dependencies, and requires
-no allocation or global state.
+arithmetic in safe Rust. It is for software that must produce the same result
+bits and status flags as an x86 processor, including the x87 transcendental
+results that Intel does not round correctly. It uses only `core`, has no
+dependencies, and requires no allocation or global state.
 
 **Intel x87 transcendentals.** softfpu implements all eight x87 transcendental
 instructions. Its result bits and status flags matched Intel hardware on every
