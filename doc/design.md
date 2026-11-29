@@ -74,6 +74,16 @@ for callees marked `#[inline]`, and 45 for calls inside a `#[cold]` function.
 Reduced-precision x87 rounding stays out of line. Inlining its rounding step
 improved `wasm32` timing but slowed native binary32 and binary64 addition.
 
+### Data-dependent choices
+
+Addition selects the operand with the larger exponent with
+`core::hint::select_unpredictable`, which compiles to conditional moves. Without
+it, LLVM compiled the binary64 selection to a branch that mispredicted on half
+of random additions. Conditional moves made binary64 addition faster on random
+operand pairs and slower when the order never changed. An emulator sends every
+guest addition through the same kernel, which mixes the orders of the whole
+program.
+
 ## NaNs and x86
 
 The format recognizes a NaN from its encoding. The policy type supplies the

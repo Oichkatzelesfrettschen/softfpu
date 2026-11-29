@@ -45,6 +45,14 @@ pub trait Real: Copy {
     /// rounded value returns the most negative integer with IE alone.
     fn to_i32(value: Self, rounding: Rounding) -> Rounded<i32>;
 
+    /// Converts a signed 64-bit integer. A nonzero result goes through the
+    /// destination rounding.
+    fn from_i64(value: i64) -> Computed<Self>;
+
+    /// Rounds to a signed 64-bit integer. NaN, infinity or an out-of-range
+    /// rounded value returns the most negative integer with IE alone.
+    fn to_i64(value: Self, rounding: Rounding) -> Rounded<i64>;
+
     /// Applies the masked response. It rounds on the format's grid, overflows
     /// to infinity or the largest finite value, and underflows onto the
     /// denormal grid.
@@ -104,6 +112,16 @@ impl Real for Single {
     #[inline]
     fn to_i32(value: Single, rounding: Rounding) -> Rounded<i32> {
         indefinite(value.to_i32(rounding), i32::MIN)
+    }
+
+    #[inline]
+    fn from_i64(value: i64) -> Computed<Single> {
+        Single::from_i64(value).map_exceptions(Exceptions::from)
+    }
+
+    #[inline]
+    fn to_i64(value: Single, rounding: Rounding) -> Rounded<i64> {
+        indefinite(value.to_i64(rounding), i64::MIN)
     }
 
     #[inline]
@@ -173,6 +191,16 @@ impl Real for Double {
     #[inline]
     fn to_i32(value: Double, rounding: Rounding) -> Rounded<i32> {
         indefinite(value.to_i32(rounding), i32::MIN)
+    }
+
+    #[inline]
+    fn from_i64(value: i64) -> Computed<Double> {
+        Double::from_i64(value).map_exceptions(Exceptions::from)
+    }
+
+    #[inline]
+    fn to_i64(value: Double, rounding: Rounding) -> Rounded<i64> {
+        indefinite(value.to_i64(rounding), i64::MIN)
     }
 
     #[inline]

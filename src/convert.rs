@@ -33,6 +33,21 @@ impl Single {
     pub fn to_i32(self, rounding: Rounding) -> Result<Rounded<i32>, InvalidConversion> {
         to_integer(self, rounding, 32).map(|r| r.map(|value| value as i32))
     }
+
+    /// Converts an i64 to binary32. Zero finishes as +0. Nonzero inputs return
+    /// an exact intermediate to round at binary32 precision.
+    #[inline]
+    pub fn from_i64(value: i64) -> Computed<Single> {
+        binary_from_i64(value)
+    }
+
+    /// Rounds to a signed integer, then checks the destination range. Returns
+    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
+    /// value. On success, inexact records a discarded nonzero fraction.
+    #[inline]
+    pub fn to_i64(self, rounding: Rounding) -> Result<Rounded<i64>, InvalidConversion> {
+        to_integer(self, rounding, 64)
+    }
 }
 
 impl Double {
@@ -48,6 +63,21 @@ impl Double {
     #[inline]
     pub fn to_i32(self, rounding: Rounding) -> Result<Rounded<i32>, InvalidConversion> {
         to_integer(self, rounding, 32).map(|r| r.map(|value| value as i32))
+    }
+
+    /// Converts an i64 to binary64. Zero finishes as +0. Nonzero inputs return
+    /// an exact intermediate to round at binary64 precision.
+    #[inline]
+    pub fn from_i64(value: i64) -> Computed<Double> {
+        binary_from_i64(value)
+    }
+
+    /// Rounds to a signed integer, then checks the destination range. Returns
+    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
+    /// value. On success, inexact records a discarded nonzero fraction.
+    #[inline]
+    pub fn to_i64(self, rounding: Rounding) -> Result<Rounded<i64>, InvalidConversion> {
+        to_integer(self, rounding, 64)
     }
 
     /// Widens exactly, preserving the sign of zeros and infinities. For NaNs,
@@ -284,6 +314,15 @@ fn double_from_i32(value: i32) -> Double {
     // The leading bit, at bit 52 of the second term, adds one to the field.
     let bits = (u64::from(1022 + 31 - shift) << 52) + (u64::from(magnitude << shift) << 21);
     Double(u64::from(value < 0) << 63 | bits)
+}
+
+fn binary_from_i64<T: Format>(value: i64) -> Computed<T> {
+    if value == 0 {
+        return Computed::Finished(T::zero(false), Flags::NONE);
+    }
+    let magnitude = value.unsigned_abs();
+    let shift = magnitude.leading_zeros();
+    unfinished(value < 0, 63 - shift as i32, magnitude << shift, 0)
 }
 
 fn extended_from_i64(value: i64) -> Extended {

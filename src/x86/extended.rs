@@ -180,6 +180,216 @@ pub fn to_double(a: Extended) -> Computed<Double> {
     a.to_double::<X86>().map_exceptions(Exceptions::from)
 }
 
+/// Scales `a` by 2 to the power of `b` truncated toward zero, as FSCALE does.
+/// NaNs propagate. An infinite `b` gives zero or infinity with the sign of
+/// `a`, except that infinity scaled by −∞ and zero scaled by +∞ raise IE. A
+/// finite `b` leaves zero and infinity unchanged. A finite nonzero `a` returns
+/// the exact scaled value for rounding at full precision.
+#[inline]
+pub fn scale(a: Extended, b: Extended) -> Computed<Extended> {
+    if a.is_nan() || b.is_nan() {
+        let (value, raised) = propagate_nan(a, b);
+        return Computed::Finished(value, raised);
+    }
+    if b.is_infinity() {
+        let value = match (b.negative(), a.is_infinity(), a.is_zero()) {
+            (true, true, _) | (false, _, true) => {
+                return Computed::Finished(DEFAULT_NAN, Exceptions::IE);
+            }
+            (true, false, _) => Extended::zero(a.negative()),
+            (false, _, false) => Extended::infinity(a.negative()),
+        };
+        return Computed::Finished(value, Exceptions::NONE);
+    }
+    if a.is_infinity() || a.is_zero() {
+        return Computed::Finished(a, Exceptions::NONE);
+    }
+    // A scale of 2^17 exceeds the unmasked-response range for any finite
+    // nonzero `a`.
+    const HELD: i32 = 1 << 17;
+    let count = match b.exponent() - Extended::BIAS {
+        ..0 => 0,
+        e @ 0..=16 => (b.significand >> (63 - e)) as i32,
+        _ => HELD,
+    };
+    let count = if b.negative() { -count } else { count };
+    let (exponent, significand) = a.normalized().expect("a finite nonzero value");
+    Computed::Unfinished(Unrounded::new(
+        a.negative(),
+        exponent - Extended::BIAS + count,
+        significand,
+    ))
+}
+
+/// Splits `a` into its exponent and significand, as FXTRACT does. Returns the
+/// unbiased exponent as a value, then the significand with the sign of `a` and
+/// an unbiased exponent of zero. A NaN propagates to both results. Zero returns
+/// −∞ and `a` with ZE. Infinity returns +∞ and `a`.
+#[inline]
+pub fn extract(a: Extended) -> (Extended, Extended, Exceptions) {
+    if a.is_nan() {
+        let (nan, raised) = propagate_nan(a, Extended::zero(false));
+        return (nan, nan, raised);
+    }
+    if a.is_zero() {
+        return (Extended::infinity(true), a, Exceptions::ZE);
+    }
+    if a.is_infinity() {
+        return (Extended::infinity(false), a, Exceptions::NONE);
+    }
+    let (exponent, significand) = a.normalized().expect("a finite nonzero value");
+    let fraction = Extended {
+        sign_exponent: a.sign_exponent & 0x8000 | Extended::BIAS as u16,
+        significand,
+    };
+    let exponent = Extended::from_i64(i64::from(exponent - Extended::BIAS));
+    (exponent, fraction, Exceptions::NONE)
+}
+
+/// The progress of a partial remainder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reduction {
+    /// The reduction finished. Holds the low 64 bits of the quotient.
+    Complete(u64),
+    /// The exponents were 64 or more apart, and the result needs another step.
+    Partial,
+}
+
+/// Returns the partial remainder of `a` by `b` with the quotient truncated
+/// toward zero, as FPREM does. See [`remainder_nearest`] for the operand cases.
+#[inline]
+pub fn remainder(a: Extended, b: Extended) -> (Computed<Extended>, Option<Reduction>) {
+    reduce(a, b, false)
+}
+
+/// Returns the partial remainder of `a` by `b` with the quotient rounded to
+/// nearest, ties to even, as FPREM1 does.
+///
+/// NaNs propagate and return no reduction. An infinite `a` or a zero `b` raises
+/// IE and returns no reduction. A zero `a` or an infinite `b` returns `a` with a
+/// complete reduction and a zero quotient. Otherwise the remainder is exact. When
+/// the normalized exponent of `a` exceeds that of `b` by 64 or more, the
+/// reduction is partial (doc/division.md#partial-remainders). A zero remainder
+/// keeps the sign of `a`.
+#[inline]
+pub fn remainder_nearest(a: Extended, b: Extended) -> (Computed<Extended>, Option<Reduction>) {
+    reduce(a, b, true)
+}
+
+// Reduces `a` by `b` (doc/division.md#partial-remainders). With `nearest`, a
+// complete reduction rounds the quotient to nearest with ties to even.
+fn reduce(a: Extended, b: Extended, nearest: bool) -> (Computed<Extended>, Option<Reduction>) {
+    if a.is_nan() || b.is_nan() {
+        let (value, raised) = propagate_nan(a, b);
+        return (Computed::Finished(value, raised), None);
+    }
+    if a.is_infinity() || b.is_zero() {
+        return (Computed::Finished(DEFAULT_NAN, Exceptions::IE), None);
+    }
+    if a.is_zero() || b.is_infinity() {
+        return (
+            Computed::Finished(a, Exceptions::NONE),
+            Some(Reduction::Complete(0)),
+        );
+    }
+    let nonzero = |x: Extended| x.normalized().expect("a finite nonzero value");
+    let ((ea, ma), (eb, mb)) = (nonzero(a), nonzero(b));
+    let difference = ea - eb;
+    let unrounded = |negative, exponent, significand| {
+        Computed::Unfinished(Unrounded::new(
+            negative,
+            exponent - Extended::BIAS,
+            significand,
+        ))
+    };
+    if difference < -1 {
+        return (
+            unrounded(a.negative(), ea, ma),
+            Some(Reduction::Complete(0)),
+        );
+    }
+    let complete = difference < 64;
+    let step = if complete {
+        difference
+    } else {
+        difference & 31 | 32
+    };
+    // Align a and b × 2^(difference − step) for integer division. The extra
+    // bit allows step = −1 without discarding a significand bit.
+    let x = u128::from(ma) << (step + 1);
+    let y = u128::from(mb) << 1;
+    let (mut quotient, mut rest, mut negative) = (x / y, x % y, a.negative());
+    if nearest && complete && (2 * rest > y || 2 * rest == y && quotient & 1 == 1) {
+        (quotient, rest, negative) = (quotient + 1, y - rest, !negative);
+    }
+    let reduction = if complete {
+        Reduction::Complete(quotient as u64)
+    } else {
+        Reduction::Partial
+    };
+    if rest == 0 {
+        let zero = Computed::Finished(Extended::zero(a.negative()), Exceptions::NONE);
+        return (zero, Some(reduction));
+    }
+    let length = 128 - rest.leading_zeros() as i32;
+    let significand = ((rest << rest.leading_zeros()) >> 64) as u64;
+    let exponent = eb + (difference - step) + length - 65;
+    (unrounded(negative, exponent, significand), Some(reduction))
+}
+
+/// Decodes 18 packed decimal digits, as FBLD does. The low nibble of byte 0
+/// holds the least significant digit. Bit 7 of byte 9 supplies the sign,
+/// including for zero.
+#[inline]
+pub fn from_bcd(bytes: [u8; 10]) -> Extended {
+    let magnitude = bytes[..BCD_DIGIT_BYTES].iter().rev().fold(0u64, |v, &b| {
+        v * 100 + u64::from(b >> 4) * 10 + u64::from(b & 0xf)
+    });
+    let value = Extended::from_i64(magnitude as i64);
+    Extended {
+        sign_exponent: value.sign_exponent | u16::from(bytes[BCD_DIGIT_BYTES] & 0x80) << 8,
+        ..value
+    }
+}
+
+/// Rounds `a` to an integer and packs it as 18 decimal digits, as FBSTP does.
+/// The sign bit keeps the sign of the rounded value, including for zero. NaN,
+/// infinity or a rounded magnitude above 18 digits returns the decimal
+/// indefinite with IE alone.
+#[inline]
+pub fn to_bcd(a: Extended, rounding: Rounding) -> Rounded<[u8; 10]> {
+    let invalid = Rounded::exact(BCD_INDEFINITE, Exceptions::IE);
+    if a.exponent() == i32::from(Extended::EXPONENT_MASK) {
+        return invalid;
+    }
+    let r = round_to_integral(a, rounding);
+    let unbiased = r.value.exponent() - Extended::BIAS;
+    let magnitude = match unbiased {
+        ..0 => 0,
+        0..=63 => r.value.significand >> (63 - unbiased),
+        _ => return invalid,
+    };
+    if magnitude > BCD_MAX {
+        return invalid;
+    }
+    r.map(|v| {
+        let mut bytes = [0u8; 10];
+        let mut rest = magnitude;
+        for b in &mut bytes[..BCD_DIGIT_BYTES] {
+            *b = (rest % 10) as u8 | ((rest / 10 % 10) as u8) << 4;
+            rest /= 100;
+        }
+        bytes[BCD_DIGIT_BYTES] = u8::from(v.negative()) << 7;
+        bytes
+    })
+}
+
+// Packed decimal: 18 digits, two per byte below the sign byte.
+const BCD_DIGIT_BYTES: usize = 9;
+const BCD_MAX: u64 = 10u64.pow(18) - 1;
+// The decimal indefinite that a failed packed-decimal store writes.
+const BCD_INDEFINITE: [u8; 10] = [0, 0, 0, 0, 0, 0, 0, 0xC0, 0xFF, 0xFF];
+
 // The exponent adjustment of the x87 unmasked overflow and underflow
 // responses (doc/rounding.md#unmasked-range-responses).
 const ADJUSTMENT: i32 = 24_576;

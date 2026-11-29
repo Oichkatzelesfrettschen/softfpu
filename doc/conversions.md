@@ -34,9 +34,10 @@ indefinite and IE alone.
 Taking the unsigned magnitude also handles the most negative input. For nonzero
 `m` of width `w`, shifting by its leading-zero count `z` normalizes it and gives
 exponent `w − 1 − z`. Binary64 can represent every i32 exactly, and extended can
-represent every i64. Binary32 instead receives the exact i32 magnitude as an
-intermediate for rounding to 24 bits. Integer zero converts directly to positive
-zero.
+represent every i64. The other conversions, from i32 to binary32 and from i64 to
+binary32 or binary64, receive the exact magnitude as an intermediate for
+rounding at the destination precision. Integer zero converts directly to
+positive zero.
 
 ## Conversion between formats
 

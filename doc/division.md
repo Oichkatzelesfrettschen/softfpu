@@ -149,3 +149,20 @@ in the tail. A decrement borrows from the upper word only when the original low
 two bits were zero. For `c = 0`, `Q ≤ 2^64 − 1`. For `c = 1`, `a ≤ d − 1` gives
 `2Q ≤ 2^64 − 2^64/d < 2^64 − 1`. In either case the upper word fits before and
 after the decrement.
+
+## Partial remainders
+
+The x87 remainder instructions reduce `a` by `b` exactly. Let `D` be the
+normalized exponent of `a` minus that of `b`. For `D < −1`, `|a| < |b|/2` and
+the remainder is `a`. For `−1 ≤ D < 64`, the significands are aligned in 128
+bits as `ma × 2^(D+1)` and `2mb`, so one integer division gives the whole
+quotient and the remainder. The extra bit keeps `D = −1` exact. The nearest form
+then adds one to the quotient when twice the remainder exceeds the divisor, or
+equals it with an odd quotient, and the remainder becomes `divisor − remainder`
+with the opposite sign.
+
+For `D ≥ 64` one step reduces only part of the difference. The divisor becomes
+`b × 2^(D − N)` with `N = 32 + (D mod 32)`, and the quotient is truncated in
+both forms. The result is exact and smaller than `b × 2^(D − N)`, so its
+exponent falls by at least 32 per step. The caller repeats the instruction until
+the reduction is complete. A zero remainder keeps the sign of `a`.

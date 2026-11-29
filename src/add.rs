@@ -1,5 +1,7 @@
 // Addition and subtraction (doc/addition.md).
 
+use core::hint::select_unpredictable;
+
 use crate::cold::{self, Return};
 use crate::format::{Class, Format};
 use crate::nan::{self, NanPolicy};
@@ -226,11 +228,13 @@ fn far128(
     b_exponent: i32,
     b: u64,
 ) -> Option<(bool, i32, u64, u64)> {
+    // Which operand is larger depends on the data, so the choices avoid a
+    // branch.
     let swap = b_exponent > a_exponent;
-    let large = if swap { b } else { a };
-    let small = if swap { a } else { b };
+    let large = select_unpredictable(swap, b, a);
+    let small = select_unpredictable(swap, a, b);
     let exponent = a_exponent.max(b_exponent);
-    let negative = if swap { b_negative } else { a_negative };
+    let negative = select_unpredictable(swap, b_negative, a_negative);
     let apart = a_exponent.wrapping_sub(b_exponent).unsigned_abs();
     // Align small in high:low. Capping the distance at 127 preserves every
     // rounding decision (doc/addition.md#extended-precision).
@@ -351,15 +355,15 @@ fn sum64(
     b_exponent: i32,
     b: u64,
 ) -> Option<(bool, i32, u64, u64)> {
+    // Which operand is larger depends on the data, so the choices avoid a
+    // branch.
     let swap = b_exponent > a_exponent;
-    let large = if swap { b } else { a };
-    let small = if swap { a } else { b };
+    let large = select_unpredictable(swap, b, a);
+    let small = select_unpredictable(swap, a, b);
     let exponent = a_exponent.max(b_exponent);
-    let negative = if swap { b_negative } else { a_negative };
+    let negative = select_unpredictable(swap, b_negative, a_negative);
     // At a distance of 64 or more only the sticky bit survives.
-    let forward = a_exponent.wrapping_sub(b_exponent) as u32;
-    let backward = b_exponent.wrapping_sub(a_exponent) as u32;
-    let distance = if swap { backward } else { forward };
+    let distance = a_exponent.wrapping_sub(b_exponent).unsigned_abs();
     let far = distance > 63;
     let within = distance & 63;
     let shifted = if far { 0 } else { small >> within };

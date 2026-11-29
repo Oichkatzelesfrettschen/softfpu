@@ -66,6 +66,7 @@ fn checks() -> Vec<Check> {
         exact("extF80_to_i64"),
         exact("extF80_roundToInt"),
     ];
+    checks.push(check("extF80_rem", NEAREST));
     for operation in ["add", "sub", "mul", "div", "sqrt"] {
         checks.push(Check {
             precisions: PRECISIONS,
@@ -80,6 +81,7 @@ fn checks() -> Vec<Check> {
             checks.push(check(&format!("{format}_{operation}"), ALL));
         }
         checks.push(exact(&format!("{format}_to_i32")));
+        checks.push(exact(&format!("{format}_to_i64")));
         for comparison in COMPARISONS {
             checks.push(check(&format!("{format}_{comparison}"), NEAREST));
         }
@@ -89,6 +91,8 @@ fn checks() -> Vec<Check> {
         check("f32_to_f64", NEAREST),
         check("i32_to_f64", NEAREST),
         check("i32_to_f32", ALL),
+        check("i64_to_f64", ALL),
+        check("i64_to_f32", ALL),
     ]);
     checks
 }
@@ -187,6 +191,19 @@ fn apply(
             let rounded = extended::sqrt(parse_extended(a))
                 .settle(|u| extended::round(u, rounding, precision));
             (extended(rounded.value), rounded.exceptions)
+        }
+        // FPREM1 reduces partially when the exponents are 64 or more apart, so
+        // the test repeats it, as a guest program does.
+        ("extF80_rem", [a, b]) => {
+            let (mut a, b) = (parse_extended(a), parse_extended(b));
+            loop {
+                let (computed, reduction) = extended::remainder_nearest(a, b);
+                let rounded = computed.settle(|u| extended::round(u, rounding, precision));
+                if reduction != Some(extended::Reduction::Partial) {
+                    break (extended(rounded.value), rounded.exceptions);
+                }
+                a = rounded.value;
+            }
         }
         ("extF80_roundToInt", [a]) => {
             let rounded = extended::round_to_integral(parse_extended(a), rounding);
@@ -287,6 +304,24 @@ fn apply(
         ("f32_to_i32", [a]) => {
             let rounded = <Single as Real>::to_i32(Single(hex(a) as u32), rounding);
             (format!("{:08X}", rounded.value), rounded.exceptions)
+        }
+        ("i64_to_f64", [a]) => {
+            let rounded = <Double as Real>::from_i64(hex(a) as i64)
+                .settle(|u| <Double as Real>::round(u, rounding));
+            (format!("{:016X}", rounded.value.0), rounded.exceptions)
+        }
+        ("i64_to_f32", [a]) => {
+            let rounded = <Single as Real>::from_i64(hex(a) as i64)
+                .settle(|u| <Single as Real>::round(u, rounding));
+            (format!("{:08X}", rounded.value.0), rounded.exceptions)
+        }
+        ("f64_to_i64", [a]) => {
+            let rounded = <Double as Real>::to_i64(Double(hex(a) as u64), rounding);
+            (format!("{:016X}", rounded.value), rounded.exceptions)
+        }
+        ("f32_to_i64", [a]) => {
+            let rounded = <Single as Real>::to_i64(Single(hex(a) as u32), rounding);
+            (format!("{:016X}", rounded.value), rounded.exceptions)
         }
         _ => panic!("no function {function} of {} operands", words.len()),
     }

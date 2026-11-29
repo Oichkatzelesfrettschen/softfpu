@@ -39,8 +39,9 @@ reproduce Intel hardware's results on every operand tested.
   - The six architectural `Exceptions` (`IE`, `DE`, `ZE`, `OE`, `UE`, `PE`) and
     integer-indefinite results for failed conversions.
   - x87 precision control at 24, 53 and 64 bits over the 15-bit extended
-    exponent. The caller implements `fscale`, `fxtract`, `fprem`, `fprem1` and
-    the packed BCD instructions on top of these operations.
+    exponent.
+  - The values of `fscale`, `fxtract`, `fprem`, `fprem1` and the packed BCD
+    instructions, including the progress of a partial remainder.
   - x87 transcendentals (`sin`, `cos`, `sin_cos`, `tan`, `atan2`, `exp2m1`,
     `y_log2`, `y_log2p1`) and the SSE `rcpss` and `rsqrtss` approximations.
 - **No unsafe code.** The library uses only `core`.
@@ -163,7 +164,7 @@ assumptions.
 - [Multiplication](doc/multiplication.md) derives the product widths for each
   format.
 - [Division](doc/division.md) derives the quotient and remainder bounds for all
-  three kernels.
+  three kernels, and covers the x87 partial remainder.
 - [Square root](doc/square-root.md) covers the seed table, refinement and final
   residual.
 - [Comparison and conversions](doc/conversions.md) covers numeric ordering,

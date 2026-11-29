@@ -419,8 +419,8 @@ fn sums_commute_after_rounding() {
 // x86 facade.
 
 // Checks that integers survive a round trip through each format that holds
-// them exactly. Also checks that Single::from_i32 rounds like the conversion
-// it stands for.
+// them exactly. Also checks that Single::from_i32 and the i64 conversions to
+// binary32 and binary64 round like the conversions they stand for.
 #[test]
 fn integers_round_trip() {
     let mut rng = Rng(0x0F1E_2D3C_4B5A_6978);
@@ -442,6 +442,20 @@ fn integers_round_trip() {
             let direct =
                 Single::from_i32(narrow).settle(|u| u.round(rounding, Tininess::AfterRounding));
             let through = Double::from_i32(narrow)
+                .to_single::<X86>()
+                .settle(|u| u.round(rounding, Tininess::AfterRounding));
+            assert_eq!(direct, through);
+            // The extended value of a 64-bit integer is exact, so narrowing it
+            // gives the binary64 and binary32 values.
+            let direct =
+                Double::from_i64(wide).settle(|u| u.round(rounding, Tininess::AfterRounding));
+            let through = Extended::from_i64(wide)
+                .to_double::<X86>()
+                .settle(|u| u.round(rounding, Tininess::AfterRounding));
+            assert_eq!(direct, through);
+            let direct =
+                Single::from_i64(wide).settle(|u| u.round(rounding, Tininess::AfterRounding));
+            let through = Extended::from_i64(wide)
                 .to_single::<X86>()
                 .settle(|u| u.round(rounding, Tininess::AfterRounding));
             assert_eq!(direct, through);
