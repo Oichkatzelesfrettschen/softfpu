@@ -53,6 +53,10 @@ Berkeley's throughput natively and 1.11–2.37× in wasm32.
 
 ## Usage
 
+Add the crate with `cargo add softfpu`. The
+[API documentation](https://docs.rs/softfpu) covers operand requirements, result
+flags and examples.
+
 ### Basic arithmetic
 
 ```rust
@@ -61,8 +65,7 @@ use softfpu::x86::{Double, Exceptions, Real, Rounding};
 let a = Double(1.0_f64.to_bits());
 let b = Double(10.0_f64.to_bits());
 
-let quotient = <Double as Real>::divide(a, b)
-    .settle(|u| <Double as Real>::round(u, Rounding::Nearest));
+let quotient = Real::divide(a, b).settle(|u| Real::round(u, Rounding::Nearest));
 
 assert_eq!(quotient.value, Double(0.1_f64.to_bits()));
 assert!(quotient.exceptions.contains(Exceptions::PE));
@@ -119,9 +122,6 @@ if let Some(computed) = x86::transcendental::cos(one) {
 Use the methods on `softfpu::{Single, Double, Extended}` with your own
 implementation of `softfpu::nan::NanPolicy`. Pass the `Tininess` rule you want
 when you round an intermediate.
-
-Run `cargo doc --lib --open` for the API, including operand requirements, result
-flags and examples.
 
 ## The x87 transcendentals
 

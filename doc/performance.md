@@ -102,3 +102,5 @@ Each cell gives softfpu / Berkeley, rounded to the nearest tenth.
   with the same settings. Berkeley was built with Zig 0.17 for
   `wasm32-freestanding` with `-O2 -flto`, without `SOFTFLOAT_INTRINSIC_INT128`,
   which is slower on wasm32. Both ran under V8 15.6.
+- `-O2` is Berkeley's default. At `-O3` it was at most 4.5% faster on any
+  operation tested.
