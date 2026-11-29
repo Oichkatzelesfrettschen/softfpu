@@ -1,16 +1,21 @@
 # softfpu
 
 softfpu implements correctly rounded 32-, 64- and 80-bit floating-point
-arithmetic in software, in safe Rust. The library operates on raw bit patterns.
-It keeps no global state, does not allocate, and needs neither the standard
-library nor any dependency.
+arithmetic in safe Rust. It uses only `core`, has no dependencies, and requires
+no allocation or global state.
 
-An arithmetic operation returns either a finished value and its flags or an
-intermediate for the caller to round. The caller can round the same intermediate
-for different range responses without repeating the arithmetic. The `x86` layer
-adds x86 NaN propagation, x87 precision control, the unmasked x87 and SSE
-responses, the SSE reciprocal tables, and x87 transcendental kernels that
-reproduce Intel hardware's results on every operand tested.
+**Intel x87 transcendentals.** softfpu implements all eight x87 transcendental
+instructions. Its result bits and status flags matched Intel hardware on every
+operand tested, even when Intel's `fsin` differed from the correctly rounded
+sine in the last bit.
+[Hardware comparisons](doc/transcendentals.md#delivery-and-evidence)
+
+**Arithmetic throughput.** In benchmarks of 64- and 80-bit addition,
+multiplication, division and square root, softfpu matched or beat Berkeley
+SoftFloat 3e in every native comparison and was faster in every wasm32
+comparison under V8. For 80-bit multiplication, softfpu delivered 1.57–2.98×
+Berkeley's throughput natively and 1.11–2.37× in wasm32.
+[Benchmarks](doc/performance.md)
 
 ## Features
 
@@ -173,6 +178,8 @@ assumptions.
   precision, range reduction, polynomial schedules and hardware evidence.
 - [SSE reciprocal approximations](doc/reciprocals.md) covers table lookup,
   special operands and the relative-error bound.
+- [Performance](doc/performance.md) compares throughput with Berkeley SoftFloat
+  3e, natively and in wasm32.
 
 ## Verification
 
