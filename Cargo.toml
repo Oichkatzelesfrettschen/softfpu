@@ -2,6 +2,7 @@
 name = "softfpu"
 version = "0.1.0"
 categories = ["emulators", "mathematics", "no-std::no-alloc"]
+documentation = "https://docs.rs/softfpu"
 edition = "2024"
 keywords = ["floating-point", "x87", "softfloat", "ieee754", "emulation"]
 license = "MIT"

@@ -145,8 +145,9 @@ adjacent inputs. A band holds up to 8,192 inputs for `fcos` near 2^-32 and up to
 10,486 for `fpatan`.
 
 The schedules were reconstructed from the Intel SDM, Intel's 2015 paper on
-trigonometric range reduction, Ken Shirriff's reading of the Pentium's constant
-ROM from die photographs, and measurements on hardware. Targeted comparisons
+trigonometric range reduction, Ken Shirriff's
+[reading of the Pentium's constant ROM](https://www.righto.com/2025/01/pentium-floating-point-ROM.html)
+from die photographs, and measurements on hardware. Targeted comparisons
 distinguished many intermediate rounding steps, and several steps remain
 assumptions.
 [Kernel schedules and their limits](doc/transcendentals.md#delivery-and-evidence)
