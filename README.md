@@ -10,7 +10,7 @@ dependencies, and requires no allocation or global state.
 instructions. Its result bits and status flags matched Intel hardware on every
 operand tested, even when Intel's `fsin` differed from the correctly rounded
 sine in the last bit.
-[Hardware comparisons](doc/transcendentals.md#delivery-and-evidence)
+[Hardware evidence](doc/transcendentals.md#delivery-and-evidence)
 
 **Arithmetic throughput.** In benchmarks of 64- and 80-bit addition,
 multiplication, division and square root, softfpu matched or beat Berkeley
@@ -49,9 +49,11 @@ Berkeley's throughput natively and 1.11–2.37× in wasm32.
     exponent.
   - The values of `fscale`, `fxtract`, `fprem`, `fprem1` and the packed BCD
     instructions, including the progress of a partial remainder.
-  - x87 transcendentals (`sin`, `cos`, `sin_cos`, `tan`, `atan2`, `exp2m1`,
-    `y_log2`, `y_log2p1`) and the SSE `rcpss` and `rsqrtss` approximations.
-- **No unsafe code.** The library uses only `core`.
+  - x87 transcendentals: `sin` (`fsin`), `cos` (`fcos`), `sin_cos` (`fsincos`),
+    `tan` (`fptan`), `atan2` (`fpatan`), `exp2m1` (`f2xm1`), `y_log2` (`fyl2x`)
+    and `y_log2p1` (`fyl2xp1`).
+  - The SSE `rcpss` and `rsqrtss` approximations.
+- **No unsafe code.** The crate forbids `unsafe`.
 
 ## Usage
 
@@ -157,8 +159,7 @@ trigonometric range reduction, Ken Shirriff's
 [reading of the Pentium's constant ROM](https://www.righto.com/2025/01/pentium-floating-point-ROM.html)
 from die photographs, and measurements on hardware. Targeted comparisons
 distinguished many intermediate rounding steps, and several steps remain
-assumptions.
-[Kernel schedules and their limits](doc/transcendentals.md#delivery-and-evidence)
+assumptions. [Hardware evidence](doc/transcendentals.md#delivery-and-evidence)
 
 ## Implementation
 
@@ -198,14 +199,14 @@ TestFloat checks values and exception flags under the masked response. The
 crate's model tests check `rounded_up`, `tiny` and the unmasked responses
 against exact integer arithmetic.
 
-The C reconstruction of the transcendentals matched one Intel processor across
-13.93 billion executions, with exceptions masked and with random exception
-masks. A second Intel processor, of a different core design, reproduced the
-recorded observations. The Rust kernels matched the reconstruction on worked
-examples, recorded observations and four million seeded cases per instruction.
-`cargo test` replays the 45,610 recorded observations that have every exception
-masked and valid operands.
-[Hardware comparisons](doc/transcendentals.md#delivery-and-evidence)
+The schedules were first reconstructed in C. That version matched one Intel
+processor across 13.93 billion executions, with exceptions masked and with
+random exception masks. A second Intel processor, of a different core design,
+reproduced the recorded observations. The Rust kernels matched the
+reconstruction on worked examples, recorded observations and four million seeded
+cases per instruction. `cargo test` replays the 45,610 recorded observations
+that have every exception masked and valid operands.
+[Hardware evidence](doc/transcendentals.md#delivery-and-evidence)
 
 ## License
 
