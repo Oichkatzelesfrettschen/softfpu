@@ -10,6 +10,7 @@
 // when the host is not an Intel processor, because softfpu reproduces Intel's
 // microcode.
 
+mod bench;
 mod hw;
 
 use hw::Hw;
@@ -789,6 +790,8 @@ fn main() {
             }
         }
         Some("dump") => dump(),
-        _ => eprintln!("usage: x87-diff check [cases] | dump"),
+        Some("bench") => bench::run(),
+        Some("sweep") => bench::sweep(),
+        _ => eprintln!("usage: x87-diff check [cases] | dump | bench"),
     }
 }

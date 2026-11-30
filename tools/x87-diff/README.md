@@ -43,3 +43,17 @@ A deliberate fault in a kernel must fail the run. Changing the last bit of
 the π constant fails `fldpi`, swapping a quotient bit of FPREM fails the
 condition-code comparison, and adding a rounding bit to the FSCALE count fails
 the value comparison.
+## Timing (experimental)
+
+`bench` times each native instruction in an unrolled `asm!` loop, subtracts a
+load-and-pop baseline, and times the matching kernel. `sweep` repeats FSIN,
+FCOS and FPTAN across arguments.
+
+The native column is not calibrated. The loops reload operands, so successive
+iterations overlap and the loop measures throughput, and an instruction cheaper
+than the baseline reads as zero. On one AMD Zen 3 core the cost of FSIN and
+FCOS switched between about 31 ns and about 9 ns with the argument 1.5,
+which no operand property explains, so a timing artifact is the leading
+candidate. Read the soft column and the ranking of the expensive instructions,
+and discard a native figure below 1 ns. A latency chain per instruction with a
+pinned core clock would settle the native column.
