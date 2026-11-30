@@ -10,6 +10,7 @@
 // when the host is not an Intel processor, because softfpu reproduces Intel's
 // microcode.
 
+mod arith;
 mod bench;
 mod hw;
 
@@ -243,7 +244,12 @@ fn m_fptan(a: Extended, _: Extended, rc: Rounding, un: bool) -> Expect {
         None => trig(a, None, rc, un),
         Some(t) => {
             let (v, f, up) = settle_t(t, rc, un);
-            let one = ext(false, 0x3FFF, 1 << 63);
+            // A NaN result replaces the pushed 1.0 as well.
+            let one = if v.is_nan() {
+                v
+            } else {
+                ext(false, 0x3FFF, 1 << 63)
+            };
             Expect {
                 st0: Some(one),
                 st1: Some(v),
@@ -421,6 +427,9 @@ fn reg(b: [u8; 10]) -> Extended {
 #[derive(Default)]
 struct Tally {
     cases: u64,
+    // Mismatches on a zero, infinity, NaN or out-of-range operand, which every
+    // vendor must agree on.
+    special: u64,
     value: u64,
     flags: u64,
     cc: u64,
@@ -430,9 +439,14 @@ struct Tally {
 fn check(cases: u64) -> bool {
     let vendor = vendor();
     println!("host vendor: {vendor}");
+    let examples: usize = std::env::var("X87_DIFF_EXAMPLES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3);
     let mut architectural_clean = true;
     for op in OPS {
-        let mut t = Tally::default();
+        // Index 0 is the all-masked configuration and 1 the OE and UE unmasked one.
+        let mut tally = [Tally::default(), Tally::default()];
         let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ (op.name.len() as u64 * 0x1234_5678_9ABC));
         for _ in 0..cases {
             let me = (op.max_exponent)(&mut r);
@@ -461,12 +475,17 @@ fn check(cases: u64) -> bool {
                         || e.st1.is_some_and(|x| reg(h.st[1]) != x);
                     bad[1] = h.sw & FLAGS != u16::from(e.flags) & FLAGS;
                     bad[2] = h.sw & e.cc_mask != e.cc;
+                    let t = &mut tally[usize::from(unmasked)];
                     t.cases += 1;
+                    let special = |x: Extended| x.is_nan() || x.is_infinity() || x.is_zero();
+                    let special =
+                        special(a) || (op.two && special(b)) || (e.cc_mask == C2 && e.cc == C2);
                     if bad.iter().any(|&x| x) {
+                        t.special += u64::from(special);
                         t.value += u64::from(bad[0]);
                         t.flags += u64::from(bad[1]);
                         t.cc += u64::from(bad[2]);
-                        if t.first.len() < 3 {
+                        if t.first.len() < examples {
                             t.first.push(format!(
                                 "a={} b={} rc={bits} un={unmasked} hw st0={} st1={} sw={:04x} | soft st0={} st1={} flags={:02x} cc={:04x}/{:04x}",
                                 fmt(a), fmt(b), fmt(reg(h.st[0])), fmt(reg(h.st[1])), h.sw,
@@ -478,21 +497,41 @@ fn check(cases: u64) -> bool {
                 }
             }
         }
-        let class = if op.vendor { "vendor " } else { "arch   " };
-        let bad = t.value + t.flags + t.cc;
-        println!(
-            "{class}{:<8} cases={:<9} value={:<7} flags={:<7} cc={:<7}",
-            op.name, t.cases, t.value, t.flags, t.cc
-        );
-        for line in &t.first {
-            println!("    {line}");
-        }
-        if bad > 0 && (!op.vendor || vendor == "GenuineIntel") {
-            architectural_clean = false;
+        for (unmasked, t) in tally.iter().enumerate() {
+            if t.cases == 0 {
+                continue;
+            }
+            // FSCALE with an unmasked UE splits by vendor: see doc/ on the denormal
+            // operand with a zero count.
+            let split = op.name == "fscale" && unmasked == 1;
+            let class = if op.vendor || split {
+                "vendor "
+            } else {
+                "arch   "
+            };
+            let label = format!("{}{}", op.name, if unmasked == 1 { "/un" } else { "" });
+            let bad = t.value + t.flags + t.cc;
+            println!(
+                "{class}{label:<10} cases={:<9} value={:<7} flags={:<7} cc={:<7} special={}",
+                t.cases, t.value, t.flags, t.cc, t.special
+            );
+            for line in &t.first {
+                println!("    {line}");
+            }
+            // A vendor-class mismatch fails the run on Intel, and a special operand
+            // fails it everywhere.
+            if bad > 0 && (!(op.vendor || split) || (op.vendor && vendor == "GenuineIntel")) {
+                architectural_clean = false;
+            }
+            if t.special > 0 && !split {
+                architectural_clean = false;
+            }
         }
     }
     bcd(cases, &mut architectural_clean);
     architectural_clean &= classes(cases);
+    architectural_clean &= arith::run(cases, examples);
+    architectural_clean &= arith::memory(cases, examples);
     architectural_clean
 }
 

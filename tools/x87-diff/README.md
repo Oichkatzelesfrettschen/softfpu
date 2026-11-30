@@ -43,17 +43,20 @@ A deliberate fault in a kernel must fail the run. Changing the last bit of
 the π constant fails `fldpi`, swapping a quotient bit of FPREM fails the
 condition-code comparison, and adding a rounding bit to the FSCALE count fails
 the value comparison.
-## Timing (experimental)
+## Timing
 
 `bench` times each native instruction in an unrolled `asm!` loop, subtracts a
 load-and-pop baseline, and times the matching kernel. `sweep` repeats FSIN,
 FCOS and FPTAN across arguments.
 
-The native column is not calibrated. The loops reload operands, so successive
-iterations overlap and the loop measures throughput, and an instruction cheaper
-than the baseline reads as zero. On one AMD Zen 3 core the cost of FSIN and
-FCOS switched between about 31 ns and about 9 ns with the argument 1.5,
-which no operand property explains, so a timing artifact is the leading
-candidate. Read the soft column and the ranking of the expensive instructions,
-and discard a native figure below 1 ns. A latency chain per instruction with a
-pinned core clock would settle the native column.
+The loops reload their operands, so successive iterations overlap and the
+native column measures throughput. An instruction cheaper than the baseline
+reads as zero, so discard a native figure below 1 ns.
+
+On one AMD Zen 3 core the cost of FSIN, FCOS and FPTAN depends on the
+quadrant of the argument after reduction by pi/2. In an even quadrant FSIN
+takes about 31 ns and FCOS about 9.5 ns, and in an odd quadrant the two swap.
+FPTAN takes about 8 ns in an even quadrant and about 23 ns in an odd one. The
+sweep flips between 0.78 and 0.79, 2.35 and 2.36, and 3.9 and 4.0, which
+straddle pi/4, 3pi/4 and 5pi/4. The sine kernel costs about three times the
+cosine kernel on this core, and the odd-quadrant tangent adds a reciprocal.
