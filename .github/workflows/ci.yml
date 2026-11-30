@@ -87,3 +87,37 @@ jobs:
           cp TestFloat-3e/build/Linux-x86_64-GCC/testfloat_gen bin/
       - run: echo "$PWD/berkeley/bin" >> "$GITHUB_PATH"
       - run: cargo test --release --test testfloat -- --ignored
+
+  x87-diff:
+    name: x87 hardware differential
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+        working-directory: tools/x87-diff
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: tools/x87-diff
+      - run: cargo run --release -- check 20000
+        working-directory: tools/x87-diff
+        env:
+          X87_DIFF_EXAMPLES: 12
+
+  aarch64:
+    name: Test on aarch64 (no x87)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release
+      - run: cargo run --release
+        working-directory: tools/x87-diff
+        continue-on-error: true
+      - name: The harness reports that it needs x86-64
+        working-directory: tools/x87-diff
+        run: |
+          set +e
+          cargo run --release 2>/dev/null
+          test "$?" -eq 2
