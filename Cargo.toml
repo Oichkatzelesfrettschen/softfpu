@@ -1,6 +1,6 @@
 [package]
 name = "softfpu"
-version = "0.2.0"
+version = "0.2.1"
 categories = ["emulators", "mathematics", "no-std::no-alloc"]
 documentation = "https://docs.rs/softfpu"
 edition = "2024"
@@ -9,7 +9,7 @@ license = "MIT"
 readme = "README.md"
 repository = "https://github.com/robertothais/softfpu"
 rust-version = "1.88"
-description = "x87 and SSE floating point in software: correctly rounded arithmetic, and x87 transcendentals that match Intel hardware"
+description = "32-, 64- and 80-bit floating-point arithmetic in safe Rust, including Intel x87 transcendental functions"
 
 [lints.rust]
 unsafe_code = "forbid"

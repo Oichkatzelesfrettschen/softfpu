@@ -1,7 +1,8 @@
 # Tests
 
-`cargo test` runs the crate's unit tests, `policy.rs` and `transcendental.rs`.
-`testfloat.rs` needs an external program and runs on request.
+`cargo test` runs the crate's unit tests, `math.rs`, `policy.rs` and
+`transcendental.rs`. `testfloat.rs` needs an external program and runs on
+request.
 
 ## TestFloat
 

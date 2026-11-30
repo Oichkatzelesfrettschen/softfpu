@@ -23,7 +23,17 @@ impl Single {
     /// an exact intermediate to round at binary32 precision.
     #[inline]
     pub fn from_i32(value: i32) -> Computed<Single> {
-        single_from_i32(value)
+        if value == 0 {
+            return Computed::Finished(Single(0), Flags::NONE);
+        }
+        let magnitude = value.unsigned_abs();
+        let shift = magnitude.leading_zeros();
+        unfinished(
+            value < 0,
+            31 - shift as i32,
+            u64::from(magnitude << shift) << 32,
+            0,
+        )
     }
 
     /// Rounds to a signed integer, then checks the destination range. Returns
@@ -54,7 +64,14 @@ impl Double {
     /// Converts an i32 exactly to binary64.
     #[inline]
     pub fn from_i32(value: i32) -> Double {
-        double_from_i32(value)
+        if value == 0 {
+            return Double(0);
+        }
+        let magnitude = value.unsigned_abs();
+        let shift = magnitude.leading_zeros();
+        // The leading bit, at bit 52 of the second term, adds one to the field.
+        let bits = (u64::from(1022 + 31 - shift) << 52) + (u64::from(magnitude << shift) << 21);
+        Double(u64::from(value < 0) << 63 | bits)
     }
 
     /// Rounds to a signed integer, then checks the destination range. Returns
@@ -99,7 +116,15 @@ impl Extended {
     /// Converts a signed 64-bit integer exactly.
     #[inline]
     pub fn from_i64(value: i64) -> Extended {
-        extended_from_i64(value)
+        if value == 0 {
+            return Extended::zero(false);
+        }
+        let magnitude = value.unsigned_abs();
+        let shift = magnitude.leading_zeros();
+        Extended {
+            sign_exponent: u16::from(value < 0) << 15 | (Extended::BIAS as u32 + 63 - shift) as u16,
+            significand: magnitude << shift,
+        }
     }
 
     /// Rounds to a signed integer, then checks the destination range. Returns
@@ -291,31 +316,6 @@ fn to_integer_slow<T: Format>(x: T, rounding: Rounding, bits: u32) -> u64 {
 
 // Conversions from integers (doc/conversions.md#conversion-from-a-signed-integer).
 
-fn single_from_i32(value: i32) -> Computed<Single> {
-    if value == 0 {
-        return Computed::Finished(Single(0), Flags::NONE);
-    }
-    let magnitude = value.unsigned_abs();
-    let shift = magnitude.leading_zeros();
-    unfinished(
-        value < 0,
-        31 - shift as i32,
-        u64::from(magnitude << shift) << 32,
-        0,
-    )
-}
-
-fn double_from_i32(value: i32) -> Double {
-    if value == 0 {
-        return Double(0);
-    }
-    let magnitude = value.unsigned_abs();
-    let shift = magnitude.leading_zeros();
-    // The leading bit, at bit 52 of the second term, adds one to the field.
-    let bits = (u64::from(1022 + 31 - shift) << 52) + (u64::from(magnitude << shift) << 21);
-    Double(u64::from(value < 0) << 63 | bits)
-}
-
 fn binary_from_i64<T: Format>(value: i64) -> Computed<T> {
     if value == 0 {
         return Computed::Finished(T::zero(false), Flags::NONE);
@@ -323,18 +323,6 @@ fn binary_from_i64<T: Format>(value: i64) -> Computed<T> {
     let magnitude = value.unsigned_abs();
     let shift = magnitude.leading_zeros();
     unfinished(value < 0, 63 - shift as i32, magnitude << shift, 0)
-}
-
-fn extended_from_i64(value: i64) -> Extended {
-    if value == 0 {
-        return Extended::zero(false);
-    }
-    let magnitude = value.unsigned_abs();
-    let shift = magnitude.leading_zeros();
-    Extended {
-        sign_exponent: u16::from(value < 0) << 15 | (Extended::BIAS as u32 + 63 - shift) as u16,
-        significand: magnitude << shift,
-    }
 }
 
 // Conversions between formats (doc/conversions.md#conversion-between-formats).
@@ -346,26 +334,19 @@ fn widen<S: Format, T: Format, N: NanPolicy<S> + NanPolicy<T>>(x: S) -> (T, Flag
         let (negative, exponent, significand) = x.normal();
         return (T::encode(negative, exponent, significand), Flags::NONE);
     }
-    match widen_slow::<S, T, N>(x).into_computed::<T>() {
-        Computed::Finished(value, flags) => (value, flags),
-        // `widen_slow` only returns finished values.
-        Computed::Unfinished(_) => (T::zero(false), Flags::NONE),
-    }
+    widen_slow::<S, T, N>(x)
 }
 
 #[cold]
 #[inline(never)]
-fn widen_slow<S: Format, T: Format, N: NanPolicy<S> + NanPolicy<T>>(x: S) -> Return {
+fn widen_slow<S: Format, T: Format, N: NanPolicy<S> + NanPolicy<T>>(x: S) -> (T, Flags) {
     let decoded = x.decode();
     match decoded.class {
-        Class::Nan => {
-            let (value, flags) = <N as NanPolicy<T>>::import(<N as NanPolicy<S>>::export(x));
-            Return::finished(value, flags)
-        }
-        Class::Zero => Return::finished(T::zero(decoded.negative), Flags::NONE),
-        Class::Infinity => Return::finished(T::infinity(decoded.negative), Flags::NONE),
+        Class::Nan => <N as NanPolicy<T>>::import(<N as NanPolicy<S>>::export(x)),
+        Class::Zero => (T::zero(decoded.negative), Flags::NONE),
+        Class::Infinity => (T::infinity(decoded.negative), Flags::NONE),
         // A denormal of the source is a normal number of the wider format.
-        Class::Finite => Return::finished(
+        Class::Finite => (
             T::encode(decoded.negative, decoded.exponent, decoded.significand),
             Flags::NONE,
         ),

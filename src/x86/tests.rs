@@ -299,13 +299,13 @@ fn repeated_partial_remainders_reach_the_full_remainder() {
                 };
                 value = exact(computed);
                 steps += 1;
+                assert!(steps <= 1 + (apart as usize - 32) / 32, "{a:?} by {b:?}");
                 match reduction {
                     Some(Reduction::Complete(quotient)) => break quotient,
                     Some(Reduction::Partial) => {}
                     None => panic!("a reduction of {a:?} by {b:?}"),
                 }
             };
-            assert!(steps <= 1 + (apart as usize - 32) / 32);
             let expected =
                 if nearest && (2 * rest > divisor || 2 * rest == divisor && quotient & 1 == 1) {
                     rest - divisor

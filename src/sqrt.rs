@@ -37,11 +37,8 @@ fn sqrt<T: Format, N: NanPolicy<T>>(
     x: T,
     kernel: impl FnOnce(Magnitude) -> UnroundedMagnitude,
 ) -> Computed<T> {
-    if let (false, Some((exponent, significand))) = x.finite() {
-        let root = kernel(Magnitude {
-            exponent,
-            significand,
-        });
+    if let Some((false, magnitude)) = x.finite() {
+        let root = kernel(magnitude);
         return unfinished(false, root.exponent, root.significand, root.extra);
     }
     slow::<T, N>(x).into_computed()

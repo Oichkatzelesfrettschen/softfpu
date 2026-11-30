@@ -44,19 +44,9 @@ fn divide<T: Format, N: NanPolicy<T>>(
     y: T,
     kernel: impl FnOnce(Magnitude, Magnitude) -> UnroundedMagnitude,
 ) -> Computed<T> {
-    let ((a_negative, a), (b_negative, b)) = (x.finite(), y.finite());
-    let negative = a_negative != b_negative;
-    if let (Some((a_exponent, a)), Some((b_exponent, b))) = (a, b) {
-        let quotient = kernel(
-            Magnitude {
-                exponent: a_exponent,
-                significand: a,
-            },
-            Magnitude {
-                exponent: b_exponent,
-                significand: b,
-            },
-        );
+    if let (Some((a_negative, a)), Some((b_negative, b))) = (x.finite(), y.finite()) {
+        let negative = a_negative != b_negative;
+        let quotient = kernel(a, b);
         return unfinished(
             negative,
             quotient.exponent,

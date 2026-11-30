@@ -122,20 +122,15 @@ impl Unrounded<Single> {
     /// `rounding`. Masked underflow requires a tiny, inexact result.
     #[inline]
     pub fn round(self, rounding: Rounding, tininess: Tininess) -> Rounded<Single> {
-        let rounded = binary::<24, -126, 0xFF>(
+        binary::<24, -126, 0xFF>(
             self.negative,
             self.exponent,
             self.significand,
             self.extra,
             rounding,
             tininess,
-        );
-        Rounded {
-            value: Single(rounded.bits as u32),
-            exceptions: rounded.flags,
-            rounded_up: rounded.rounded_up,
-            tiny: rounded.tiny,
-        }
+        )
+        .map(|bits| Single(bits as u32))
     }
 }
 
@@ -145,20 +140,15 @@ impl Unrounded<Double> {
     /// `rounding`. Masked underflow requires a tiny, inexact result.
     #[inline]
     pub fn round(self, rounding: Rounding, tininess: Tininess) -> Rounded<Double> {
-        let rounded = binary::<53, -1022, 0x7FF>(
+        binary::<53, -1022, 0x7FF>(
             self.negative,
             self.exponent,
             self.significand,
             self.extra,
             rounding,
             tininess,
-        );
-        Rounded {
-            value: Double(rounded.bits),
-            exceptions: rounded.flags,
-            rounded_up: rounded.rounded_up,
-            tiny: rounded.tiny,
-        }
+        )
+        .map(Double)
     }
 }
 
@@ -208,6 +198,13 @@ fn away(rounding: Rounding, negative: bool) -> bool {
     }
 }
 
+struct RoundedSignificand {
+    significand: u64,
+    carry: bool,
+    inexact: bool,
+    rounded_up: bool,
+}
+
 // Rounds significand:extra with `drop` low significand bits discarded.
 // Returns the significand, carry, inexact flag and magnitude increment.
 // A carry with a zero significand represents 2^64.
@@ -218,7 +215,7 @@ fn round_at(
     drop: u32,
     rounding: Rounding,
     negative: bool,
-) -> (u64, bool, bool, bool) {
+) -> RoundedSignificand {
     if drop == 0 {
         if let Rounding::Nearest = rounding {
             // The value rounds up when the tail is above one half, or when it
@@ -226,12 +223,22 @@ fn round_at(
             // tail + (1/2 - 1 + odd) is exactly that condition.
             let (_, up) = extra.overflowing_add((significand & 1) + (u64::MAX >> 1));
             let (rounded, carry) = significand.overflowing_add(u64::from(up));
-            return (rounded, carry, extra != 0, up);
+            return RoundedSignificand {
+                significand: rounded,
+                carry,
+                inexact: extra != 0,
+                rounded_up: up,
+            };
         }
         let (round, sticky) = (extra >> 63 != 0, extra << 1 != 0);
         let up = rounds_up(rounding, negative, round, sticky, significand & 1 != 0);
         let (rounded, carry) = significand.overflowing_add(u64::from(up));
-        return (rounded, carry, round | sticky, up);
+        return RoundedSignificand {
+            significand: rounded,
+            carry,
+            inexact: round | sticky,
+            rounded_up: up,
+        };
     }
     let half = 1u64 << (drop - 1);
     let below = half | (half - 1);
@@ -242,35 +249,35 @@ fn round_at(
         let tie = (low == half) & (extra == 0);
         let (sum, carry) = significand.overflowing_add(half);
         let rounded = sum & !(below | u64::from(tie) << drop);
-        return (rounded, carry, inexact, rounded != kept);
+        return RoundedSignificand {
+            significand: rounded,
+            carry,
+            inexact,
+            rounded_up: rounded != kept,
+        };
     }
     let (round, sticky) = (low & half != 0, (low & (half - 1)) | extra != 0);
     let up = rounds_up(rounding, negative, round, sticky, (kept >> drop) & 1 != 0);
     let (rounded, carry) = kept.overflowing_add(u64::from(up) << drop);
-    (rounded, carry, inexact, up)
-}
-
-// A rounded binary32 or binary64 encoding, its exception flags, and the
-// `rounded_up` and `tiny` indicators. `binary` returns the signed encoding.
-// Its range helpers return the magnitude encoding.
-pub(crate) struct BinaryParts {
-    pub(crate) bits: u64,
-    pub(crate) flags: Flags,
-    pub(crate) rounded_up: bool,
-    pub(crate) tiny: bool,
+    RoundedSignificand {
+        significand: rounded,
+        carry,
+        inexact,
+        rounded_up: up,
+    }
 }
 
 // Encodes a masked binary result. The leading bit of the rounded significand
 // contributes to the exponent field (doc/rounding.md#normal-numbers-and-overflow).
 #[inline]
-pub(crate) fn binary<const P: u32, const EMIN: i32, const MAX_FIELD: u64>(
+fn binary<const P: u32, const EMIN: i32, const MAX_FIELD: u64>(
     negative: bool,
     exponent: i32,
     significand: u64,
     extra: u64,
     rounding: Rounding,
     tininess: Tininess,
-) -> BinaryParts {
+) -> Rounded<u64> {
     let (p, emin, max_field) = (P, EMIN, MAX_FIELD);
     let drop = 64 - p;
     // The sign bit follows the fraction and exponent fields. MAX_FIELD has
@@ -289,8 +296,8 @@ pub(crate) fn binary<const P: u32, const EMIN: i32, const MAX_FIELD: u64>(
             rounding,
             tininess,
         );
-        return BinaryParts {
-            bits: sign | edge.bits,
+        return Rounded {
+            value: sign | edge.value,
             ..edge
         };
     }
@@ -300,20 +307,20 @@ pub(crate) fn binary<const P: u32, const EMIN: i32, const MAX_FIELD: u64>(
         let jammed = significand | u64::from(extra != 0);
         let low = jammed & ((1 << drop) - 1);
         let increment = (low + ((1 << (drop - 1)) - 1) + (jammed >> drop & 1)) >> drop;
-        return BinaryParts {
+        return Rounded {
             // The sign and exponent are ready before the significand is.
-            bits: ((sign | u64::from(base) << (p - 1)) + (jammed >> drop)) + increment,
-            flags: Flags::INEXACT.when(low != 0),
+            value: ((sign | u64::from(base) << (p - 1)) + (jammed >> drop)) + increment,
+            exceptions: Flags::INEXACT.when(low != 0),
             rounded_up: increment != 0,
             tiny: false,
         };
     }
-    let (rounded, carry, inexact, up) = round_at(significand, extra, drop, rounding, negative);
-    let multiple = (rounded >> drop) + (u64::from(carry) << p);
-    BinaryParts {
-        bits: sign | ((u64::from(base) << (p - 1)) + multiple),
-        flags: Flags::INEXACT.when(inexact),
-        rounded_up: up,
+    let rounded = round_at(significand, extra, drop, rounding, negative);
+    let multiple = (rounded.significand >> drop) + (u64::from(rounded.carry) << p);
+    Rounded {
+        value: sign | ((u64::from(base) << (p - 1)) + multiple),
+        exceptions: Flags::INEXACT.when(rounded.inexact),
+        rounded_up: rounded.rounded_up,
         tiny: false,
     }
 }
@@ -330,7 +337,7 @@ fn binary_edge<const P: u32, const EMIN: i32, const MAX_FIELD: u64>(
     extra: u64,
     rounding: Rounding,
     tininess: Tininess,
-) -> BinaryParts {
+) -> Rounded<u64> {
     let (p, emin, max_field) = (P, EMIN, MAX_FIELD);
     if exponent < emin {
         return binary_denormal::<P, EMIN, MAX_FIELD>(
@@ -343,24 +350,24 @@ fn binary_edge<const P: u32, const EMIN: i32, const MAX_FIELD: u64>(
         );
     }
     let drop = 64 - p;
-    let (rounded, carry, inexact, up) = round_at(significand, extra, drop, rounding, negative);
-    let multiple = (rounded >> drop) + (u64::from(carry) << p);
+    let rounded = round_at(significand, extra, drop, rounding, negative);
+    let multiple = (rounded.significand >> drop) + (u64::from(rounded.carry) << p);
     // The exponent may be far above emax, so the field is compared before it
     // is shifted into place.
     let field = (exponent.wrapping_sub(emin) as u64).saturating_add(multiple >> (p - 1));
     if field >= max_field {
         let away = away(rounding, negative);
-        return BinaryParts {
-            bits: (max_field << (p - 1)) - u64::from(!away),
-            flags: Flags::OVERFLOW | Flags::INEXACT,
+        return Rounded {
+            value: (max_field << (p - 1)) - u64::from(!away),
+            exceptions: Flags::OVERFLOW | Flags::INEXACT,
             rounded_up: away,
             tiny: false,
         };
     }
-    BinaryParts {
-        bits: ((exponent.wrapping_sub(emin) as u64) << (p - 1)) + multiple,
-        flags: Flags::INEXACT.when(inexact),
-        rounded_up: up,
+    Rounded {
+        value: ((exponent.wrapping_sub(emin) as u64) << (p - 1)) + multiple,
+        exceptions: Flags::INEXACT.when(rounded.inexact),
+        rounded_up: rounded.rounded_up,
         tiny: false,
     }
 }
@@ -373,7 +380,7 @@ fn binary_denormal<const P: u32, const EMIN: i32, const MAX_FIELD: u64>(
     extra: u64,
     rounding: Rounding,
     tininess: Tininess,
-) -> BinaryParts {
+) -> Rounded<u64> {
     let (p, emin) = (P, EMIN);
     let below = emin.wrapping_sub(exponent) as u32;
     let (multiple, inexact, up) = units(significand, extra, 64 - p, below, rounding, negative);
@@ -386,9 +393,9 @@ fn binary_denormal<const P: u32, const EMIN: i32, const MAX_FIELD: u64>(
         rounding,
         negative,
     );
-    BinaryParts {
-        bits: multiple,
-        flags: (Flags::INEXACT | Flags::UNDERFLOW.when(tiny)).when(inexact),
+    Rounded {
+        value: multiple,
+        exceptions: (Flags::INEXACT | Flags::UNDERFLOW.when(tiny)).when(inexact),
         rounded_up: up,
         tiny,
     }
@@ -410,12 +417,11 @@ pub(crate) fn units(
 ) -> (u64, bool, bool) {
     let places = drop.saturating_add(below);
     if places <= 63 {
-        let (rounded, carry, inexact, up) =
-            round_at(significand, extra, places, rounding, negative);
+        let rounded = round_at(significand, extra, places, rounding, negative);
         (
-            (rounded >> places) + (u64::from(carry) << (64 - places)),
-            inexact,
-            up,
+            (rounded.significand >> places) + (u64::from(rounded.carry) << (64 - places)),
+            rounded.inexact,
+            rounded.rounded_up,
         )
     } else {
         // Nothing is kept. At 64 places the leading bit is the first
@@ -443,7 +449,7 @@ fn tiny(
     match tininess {
         Tininess::BeforeRounding => true,
         Tininess::AfterRounding => {
-            !(below == 1 && round_at(significand, extra, drop, rounding, negative).1)
+            !(below == 1 && round_at(significand, extra, drop, rounding, negative).carry)
         }
     }
 }
@@ -471,7 +477,7 @@ pub(crate) fn extended(
         & ((intermediate.exponent.wrapping_sub(Extended::MIN_EXPONENT) as u32)
             < (Extended::MAX_EXPONENT - Extended::MIN_EXPONENT) as u32)
     {
-        let (rounded, carry, inexact, up) = round_at(
+        let rounded = round_at(
             intermediate.significand,
             intermediate.extra,
             0,
@@ -481,13 +487,13 @@ pub(crate) fn extended(
         return Rounded {
             value: Extended {
                 sign_exponent: u16::from(intermediate.negative) << 15
-                    | (intermediate.exponent + Extended::BIAS + i32::from(carry)) as u16,
+                    | (intermediate.exponent + Extended::BIAS + i32::from(rounded.carry)) as u16,
                 // After a carry the rounded significand is zero and stands
                 // for 2^64. Otherwise bit 63 is already set.
-                significand: rounded | 1 << 63,
+                significand: rounded.significand | 1 << 63,
             },
-            exceptions: Flags::INEXACT.when(inexact),
-            rounded_up: up,
+            exceptions: Flags::INEXACT.when(rounded.inexact),
+            rounded_up: rounded.rounded_up,
             tiny: false,
         };
     }
@@ -541,8 +547,8 @@ fn extended_range(
             tininess,
         );
     }
-    let (rounded, carry, inexact, up) = round_at(significand, extra, drop, rounding, negative);
-    let exponent = exponent.saturating_add(i32::from(carry));
+    let rounded = round_at(significand, extra, drop, rounding, negative);
+    let exponent = exponent.saturating_add(i32::from(rounded.carry));
     if exponent > Extended::MAX_EXPONENT {
         let away = away(rounding, negative);
         return ExtendedParts {
@@ -555,9 +561,9 @@ fn extended_range(
     }
     ExtendedParts {
         field: (exponent + Extended::BIAS) as u16,
-        significand: rounded | u64::from(carry) << 63,
-        flags: Flags::INEXACT.when(inexact),
-        rounded_up: up,
+        significand: rounded.significand | u64::from(rounded.carry) << 63,
+        flags: Flags::INEXACT.when(rounded.inexact),
+        rounded_up: rounded.rounded_up,
         tiny: false,
     }
 }
@@ -606,11 +612,11 @@ pub(crate) fn unbounded(
     rounding: Rounding,
     drop: u32,
 ) -> (i32, u64, bool, bool) {
-    let (rounded, carry, inexact, up) = round_at(significand, extra, drop, rounding, negative);
+    let rounded = round_at(significand, extra, drop, rounding, negative);
     (
-        exponent + i32::from(carry),
-        rounded | u64::from(carry) << 63,
-        inexact,
-        up,
+        exponent + i32::from(rounded.carry),
+        rounded.significand | u64::from(rounded.carry) << 63,
+        rounded.inexact,
+        rounded.rounded_up,
     )
 }

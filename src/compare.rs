@@ -57,7 +57,7 @@ impl Extended {
 
 // Maps ordered encodings to signed integer keys. Both signed zeros map to zero.
 macro_rules! key {
-    ($bits:expr, $signed:ty, $unsigned:ty) => {{
+    ($bits:expr, $signed:ty) => {{
         let x = $bits as $signed;
         if x < 0 {
             <$signed>::MIN.wrapping_sub(x)
@@ -98,20 +98,14 @@ fn single<N: NanPolicy<Single>>(a: Single, b: Single, signalling: bool) -> (Rela
     if (a.0 << 1 > 0xFF00_0000) | (b.0 << 1 > 0xFF00_0000) {
         return unordered::<Single, N>(a, b, signalling);
     }
-    (
-        relation!(key!(a.0, i32, u32), key!(b.0, i32, u32)),
-        Flags::NONE,
-    )
+    (relation!(key!(a.0, i32), key!(b.0, i32)), Flags::NONE)
 }
 
 fn double<N: NanPolicy<Double>>(a: Double, b: Double, signalling: bool) -> (Relation, Flags) {
     if (a.0 << 1 > 0xFFE0_0000_0000_0000) | (b.0 << 1 > 0xFFE0_0000_0000_0000) {
         return unordered::<Double, N>(a, b, signalling);
     }
-    (
-        relation!(key!(a.0, i64, u64), key!(b.0, i64, u64)),
-        Flags::NONE,
-    )
+    (relation!(key!(a.0, i64), key!(b.0, i64)), Flags::NONE)
 }
 
 // Canonical 80-bit magnitudes are ordered by exponent field, then by

@@ -172,8 +172,8 @@ fn chained(a: Dyadic) -> (Jammed, Jammed) {
 struct Near {
     sine_point: Dyadic,
     cosine_point: Dyadic,
-    cosine_less_one: Dyadic,
-    sine: Dyadic,
+    cosine_delta_minus_one: Dyadic,
+    sine_delta: Dyadic,
 }
 
 impl Near {
@@ -190,29 +190,29 @@ impl Near {
         let d = (a - Dyadic::new(false, u128::from(point), -6)).exact();
         let distance = d.magnitude();
         let q = truncate67(distance * distance);
-        let cosine_less_one = nearest64(horner(&COSINE_NEAR, q) * q);
+        let cosine_delta_minus_one = nearest64(horner(&COSINE_NEAR, q) * q);
         let tail = truncate67(truncate67(horner(&SINE_NEAR, q) * q) * distance);
         Near {
             sine_point: SINE_POINTS[index],
             cosine_point: COSINE_POINTS[index],
-            cosine_less_one,
-            sine: nearest64(distance + tail).signed(d.negative),
+            cosine_delta_minus_one,
+            sine_delta: nearest64(distance + tail).signed(d.negative),
         }
     }
 
     // sin(b + d) = sin(b) + sin(b)·(cos(d) − 1) + cos(b)·sin(d).
     fn sine(&self) -> Jammed {
-        self.sum(self.sine_point, self.cosine_point, self.sine)
+        self.sum(self.sine_point, self.cosine_point, self.sine_delta)
     }
 
     // cos(b + d) = cos(b) + cos(b)·(cos(d) − 1) − sin(b)·sin(d).
     fn cosine(&self) -> Jammed {
-        self.sum(self.cosine_point, self.sine_point, -self.sine)
+        self.sum(self.cosine_point, self.sine_point, -self.sine_delta)
     }
 
     // Returns p + p·(cos(d) − 1) + q·s. The two products are truncated to
     // 67 bits, and so is their sum.
     fn sum(&self, p: Dyadic, q: Dyadic, s: Dyadic) -> Jammed {
-        p + truncate67(truncate67(p * self.cosine_less_one) + truncate67(q * s))
+        p + truncate67(truncate67(p * self.cosine_delta_minus_one) + truncate67(q * s))
     }
 }

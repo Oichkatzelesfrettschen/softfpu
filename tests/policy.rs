@@ -205,6 +205,32 @@ fn integer_conversion_preserves_nan_and_overflow_causes() {
 }
 
 #[test]
+fn rounding_at_the_positive_i64_limit_checks_the_rounded_integer() {
+    // 2^63 - 1/2 lies halfway between i64::MAX and the first integer above it.
+    let halfway = Extended {
+        sign_exponent: 0x403d,
+        significand: u64::MAX,
+    };
+    for mode in [Rounding::Nearest, Rounding::Up] {
+        assert_eq!(
+            halfway.to_i64(mode),
+            Err(InvalidConversion::PositiveOverflow)
+        );
+    }
+    for mode in [Rounding::TowardZero, Rounding::Down] {
+        assert_eq!(
+            halfway.to_i64(mode),
+            Ok(Rounded {
+                value: i64::MAX,
+                exceptions: Flags::INEXACT,
+                rounded_up: false,
+                tiny: false,
+            })
+        );
+    }
+}
+
+#[test]
 fn tininess_selection_changes_underflow_without_changing_the_rounded_value() {
     let s = Unrounded::<Single>::new(false, -127, u64::MAX);
     let d = Unrounded::<Double>::new(false, -1023, u64::MAX);

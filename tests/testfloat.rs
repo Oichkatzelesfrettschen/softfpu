@@ -272,10 +272,11 @@ fn apply(
             let (value, exceptions) = double::from_single(Single(hex(a) as u32));
             (format!("{:016X}", value.0), exceptions)
         }
-        ("i32_to_f64", [a]) => (
-            format!("{:016X}", Double::from_i32(hex(a) as i32).0),
-            Exceptions::NONE,
-        ),
+        ("i32_to_f64", [a]) => {
+            let rounded = <Double as Real>::from_i32(hex(a) as i32)
+                .settle(|u| <Double as Real>::round(u, rounding));
+            (format!("{:016X}", rounded.value.0), rounded.exceptions)
+        }
         ("f64_to_i32", [a]) => {
             let rounded = <Double as Real>::to_i32(Double(hex(a) as u64), rounding);
             (format!("{:08X}", rounded.value), rounded.exceptions)
@@ -330,6 +331,9 @@ fn apply(
 // Encodes TestFloat flags from low to high bit.
 // The order is inexact, underflow, overflow, infinite, and invalid.
 fn testfloat_flags(e: Exceptions) -> u8 {
+    let supported =
+        Exceptions::IE | Exceptions::ZE | Exceptions::OE | Exceptions::UE | Exceptions::PE;
+    assert_eq!(e & supported, e, "unexpected facade exceptions {e:?}");
     [
         Exceptions::PE,
         Exceptions::UE,

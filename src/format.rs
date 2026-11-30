@@ -212,7 +212,7 @@ pub(crate) trait Format: Copy {
     // normalized significand that `decode` gives. A normal number is decoded
     // inline. A denormal goes through a cold call, so the common path stays
     // in registers.
-    fn finite(self) -> (bool, Option<(i32, u64)>);
+    fn finite(self) -> Option<(bool, Magnitude)>;
 
     // `is_normal` returns whether this is a normal number. For the 80-bit
     // format, a normal number has its integer bit set and an exponent field
@@ -239,9 +239,12 @@ pub(crate) trait Format: Copy {
 
 #[cold]
 #[inline(never)]
-fn normalized(significand: u64, exponent: i32) -> (i32, u64) {
+fn normalized(significand: u64, exponent: i32) -> Magnitude {
     let shift = significand.leading_zeros();
-    (exponent - shift as i32, significand << shift)
+    Magnitude {
+        exponent: exponent - shift as i32,
+        significand: significand << shift,
+    }
 }
 
 impl Format for Single {
@@ -282,17 +285,20 @@ impl Format for Single {
     }
 
     #[inline]
-    fn finite(self) -> (bool, Option<(i32, u64)>) {
+    fn finite(self) -> Option<(bool, Magnitude)> {
         let field = (self.0 >> 23) & 0xFF;
         let fraction = u64::from(self.0 & 0x7F_FFFF);
         let finite = if field.wrapping_sub(1) < 0xFE {
-            Some((field as i32 - 127, (fraction | 1 << 23) << 40))
+            Some(Magnitude {
+                exponent: field as i32 - 127,
+                significand: (fraction | 1 << 23) << 40,
+            })
         } else if (field == 0) & (fraction != 0) {
             Some(normalized(fraction, -86))
         } else {
             None
         };
-        (self.0 >> 31 != 0, finite)
+        finite.map(|magnitude| (self.0 >> 31 != 0, magnitude))
     }
 
     fn words(self) -> (u64, u16) {
@@ -369,17 +375,20 @@ impl Format for Double {
     }
 
     #[inline]
-    fn finite(self) -> (bool, Option<(i32, u64)>) {
+    fn finite(self) -> Option<(bool, Magnitude)> {
         let field = (self.0 >> 52) & 0x7FF;
         let fraction = self.0 & 0xF_FFFF_FFFF_FFFF;
         let finite = if field.wrapping_sub(1) < 0x7FE {
-            Some((field as i32 - 1023, self.0 << 11 | 1 << 63))
+            Some(Magnitude {
+                exponent: field as i32 - 1023,
+                significand: self.0 << 11 | 1 << 63,
+            })
         } else if (field == 0) & (fraction != 0) {
             Some(normalized(fraction, -1011))
         } else {
             None
         };
-        (self.0 >> 63 != 0, finite)
+        finite.map(|magnitude| (self.0 >> 63 != 0, magnitude))
     }
 
     fn words(self) -> (u64, u16) {
@@ -465,18 +474,21 @@ impl Format for Extended {
     }
 
     #[inline]
-    fn finite(self) -> (bool, Option<(i32, u64)>) {
+    fn finite(self) -> Option<(bool, Magnitude)> {
         let field = i32::from(self.sign_exponent & Extended::EXPONENT_MASK);
         let finite = if field == i32::from(Extended::EXPONENT_MASK) {
             None
         } else if self.significand >> 63 != 0 {
-            Some((field.max(1) - Extended::BIAS, self.significand))
+            Some(Magnitude {
+                exponent: field.max(1) - Extended::BIAS,
+                significand: self.significand,
+            })
         } else if self.significand != 0 {
             Some(normalized(self.significand, field.max(1) - Extended::BIAS))
         } else {
             None
         };
-        (self.sign_exponent >> 15 != 0, finite)
+        finite.map(|magnitude| (self.sign_exponent >> 15 != 0, magnitude))
     }
 
     fn words(self) -> (u64, u16) {
