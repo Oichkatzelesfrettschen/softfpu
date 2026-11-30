@@ -174,6 +174,37 @@ fn scale_handles_zeros_infinities_and_nans() {
     );
 }
 
+// A zero count returns a denormal unchanged, even with UE unmasked. A count of
+// 0.5 truncates to zero but still takes the unmasked underflow response, with
+// UE and no PE.
+#[test]
+fn scale_by_zero_leaves_a_denormal_without_underflow() {
+    let denormal = Extended {
+        sign_exponent: 0x8000,
+        significand: 0x413E_A763_4D79_1317,
+    };
+    for zero in [Extended::zero(false), Extended::zero(true)] {
+        assert_eq!(
+            extended::scale(denormal, zero),
+            Computed::Finished(denormal, Exceptions::NONE)
+        );
+    }
+    let Computed::Unfinished(u) = extended::scale(denormal, x(false, -1, 1 << 63)) else {
+        panic!("a fractional count still needs a range response");
+    };
+    let unmasked = extended::round_unmasked(u, Rounding::Nearest, Precision::Extended);
+    assert_eq!(
+        (unmasked.value, unmasked.exceptions),
+        (
+            Extended {
+                sign_exponent: 0xE000,
+                significand: 0x827D_4EC6_9AF2_262E,
+            },
+            Exceptions::UE
+        )
+    );
+}
+
 #[test]
 fn extract_splits_a_value_that_scale_rebuilds() {
     let mut rng = Rng(0xE7A1_C7E7_A1C7_E7A1);

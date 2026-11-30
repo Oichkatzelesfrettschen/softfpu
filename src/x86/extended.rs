@@ -177,8 +177,10 @@ pub fn to_double(a: Extended) -> Computed<Double> {
 /// Scales `a` by 2 to the power of `b` truncated toward zero, as FSCALE does.
 /// NaNs propagate. An infinite `b` gives zero or infinity with the sign of
 /// `a`, except that infinity scaled by −∞ and zero scaled by +∞ raise IE. A
-/// finite `b` leaves zero and infinity unchanged. A finite nonzero `a` returns
-/// the exact scaled value for rounding at full precision.
+/// finite `b` leaves zero and infinity unchanged, and a zero `b` leaves any
+/// finite `a` unchanged, so a denormal `a` raises no underflow. Otherwise a
+/// finite nonzero `a` returns the exact scaled value for rounding at full
+/// precision, including for a fractional `b` that truncates to zero.
 #[inline]
 pub fn scale(a: Extended, b: Extended) -> Computed<Extended> {
     if a.is_nan() || b.is_nan() {
@@ -195,7 +197,7 @@ pub fn scale(a: Extended, b: Extended) -> Computed<Extended> {
         };
         return Computed::Finished(value, Exceptions::NONE);
     }
-    if a.is_infinity() || a.is_zero() {
+    if a.is_infinity() || a.is_zero() || b.is_zero() {
         return Computed::Finished(a, Exceptions::NONE);
     }
     // A scale of 2^17 exceeds the unmasked-response range for any finite
