@@ -1,6 +1,5 @@
 // Integer arithmetic for the x87 kernels (doc/transcendentals.md#intermediate-precision).
 
-use core::cmp::Ordering;
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
 use crate::Extended;
@@ -133,21 +132,15 @@ impl Jammed {
     pub(super) fn nearest(self, bits: u32) -> Dyadic {
         assert!(bits <= 127 - UNDETERMINED);
         let unit = 1u128 << (128 - bits);
-        let kept = self.leading.significand & !(unit - 1);
-        let rest = self.leading.significand & (unit - 1);
-        let up = match rest.cmp(&(unit >> 1)) {
-            Ordering::Less => false,
-            Ordering::Greater => true,
-            Ordering::Equal => self.sticky || kept & unit != 0,
-        };
-        // A carry out of the significand leaves the next power of two.
-        let (exponent, significand) = match kept.checked_add(if up { unit } else { 0 }) {
-            Some(significand) => (self.leading.exponent, significand),
-            None => (self.leading.exponent + 1, 1 << 127),
-        };
+        // Half a unit rounds a midpoint up. A bias one smaller rounds it
+        // down and gives the same result everywhere else.
+        let odd = self.leading.significand & unit != 0;
+        let bias = (unit >> 1) - 1 + u128::from(self.sticky | odd);
+        let (rounded, carry) = self.leading.significand.overflowing_add(bias);
         Dyadic {
-            exponent,
-            significand,
+            exponent: self.leading.exponent + i32::from(carry),
+            // A carry rounds the significand to the next power of two.
+            significand: (rounded & !(unit - 1)) | (u128::from(carry) << 127),
             ..self.leading
         }
     }

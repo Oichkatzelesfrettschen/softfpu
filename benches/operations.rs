@@ -167,10 +167,15 @@ fn main() {
             <Double as Real>::add(a, b, NEAREST).settle(round64).value.0
         })
     });
-    bench.case("f64 multiply", N, || {
-        pairs(&da, &db, |a, b| {
-            <Double as Real>::multiply(a, b).settle(round64).value.0
-        })
+    let multiply64 = |a, b| <Double as Real>::multiply(a, b).settle(round64).value.0;
+    bench.case("f64 multiply", N, || pairs(&da, &db, multiply64));
+    let mut rng = Rng(7);
+    let mixed_zeros: Vec<Double> = db
+        .iter()
+        .map(|&b| if rng.next() & 1 == 0 { Double(0) } else { b })
+        .collect();
+    bench.case("f64 multiply, mixed zeros", N, || {
+        pairs(&da, &mixed_zeros, multiply64)
     });
     bench.case("f64 divide", N, || {
         pairs(&da, &db, |a, b| {
