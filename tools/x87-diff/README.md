@@ -96,6 +96,20 @@ sweep flips between 0.78 and 0.79, 2.35 and 2.36, and 3.9 and 4.0, which
 straddle pi/4, 3pi/4 and 5pi/4. The sine kernel costs about three times the
 cosine kernel on this core, and the odd-quadrant tangent adds a reciprocal.
 
+## Kernel-mediated behavior
+
+`x87-diff kernel` checks what the operating system adds to the x87, from user
+mode and without privilege. Each unmasked exception runs in a forked child that
+reports the `si_code` of its SIGFPE; Linux must map IE, ZE, OE, UE and PE to
+`FPE_FLTINV`, `FPE_FLTDIV`, `FPE_FLTOVF`, `FPE_FLTUND` and `FPE_FLTRES`, and the
+code for a denormal operand (DE) is printed as observed (Linux reports
+`FPE_FLTUND`). The command also checks that the eight registers, the control, status
+and tag words survive 300 yields and sleeps while a rival x87 thread shares the
+CPU, and survive a signal handler that wipes the FPU. A wrong code or a changed
+register fails the run. It does not test control-register behavior (CR0.EM, TS
+and NE, the #NM trap) or XSAVE layouts, which need kernel-mode code and an
+arming gate.
+
 ## Core cycles
 
 `x87-diff cycles <instruction>` runs one native loop alone, so `perf stat -x, -e

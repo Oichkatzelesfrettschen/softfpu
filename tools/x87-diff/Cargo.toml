@@ -8,6 +8,7 @@ license = "MIT"
 
 [dependencies]
 softfpu = { path = "../.." }
+libc = "0.2"
 
 [workspace]
 
