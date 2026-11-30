@@ -95,3 +95,32 @@ FPTAN takes about 8 ns in an even quadrant and about 23 ns in an odd one. The
 sweep flips between 0.78 and 0.79, 2.35 and 2.36, and 3.9 and 4.0, which
 straddle pi/4, 3pi/4 and 5pi/4. The sine kernel costs about three times the
 cosine kernel on this core, and the odd-quadrant tangent adds a reciprocal.
+
+## Core cycles
+
+`x87-diff cycles <instruction>` runs one native loop alone, so `perf stat -x, -e
+cycles:u` around it counts core cycles, which do not depend on the clock. Each
+loop pass holds four instructions between a load of the operands and a pop of
+the results. Subtracting the matching load-and-pop baseline (4.0 cycles per
+pass for one operand, 8.1 for two) leaves the instruction. The baseline equals
+the 4-cycle reciprocal throughput that Agner Fog's tables list for FLD m80 on
+Zen 3, which checks the method.
+
+On a Zen 3 core, with operands 0.7 and 1.3 (best of three runs):
+
+| Instruction | Cycles | Agner Fog, Zen 3 |
+|---|---|---|
+| FXTRACT | 5.0 | throughput 5 |
+| FSCALE | 3.0 | throughput 4 |
+| FSQRT | 7.0 | throughput 10 |
+| FPREM, FPREM1 (one step) | 8.7, 11.9 | throughput 14 to 50 |
+| FCOS, FSIN (odd and even quadrants) | 40.8, 136.5 | latency 50 to 140, 40 to 200 |
+| FSINCOS | 92.0 | latency 80 to 150 |
+| FPTAN | 33.6 | latency 60 to 120 |
+| F2XM1, FYL2X | 22.3, 43.1 | latency 50 to 60, 40 to 60 |
+| FYL2XP1, FPATAN | 133.3, 170.2 | latency 40 to 180, 50 to 180 |
+
+The loops overlap iterations, so the counts are throughput, which is why
+several fall below Fog's latency ranges. FADD, FMUL, FDIV, FRNDINT, FXAM and
+FCOM cost less than the load and pop around them and read as zero, so this
+method does not measure them; a dependent chain would.

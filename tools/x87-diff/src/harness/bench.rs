@@ -171,6 +171,50 @@ fn best(mut f: impl FnMut() -> f64) -> f64 {
 
 // Native trigonometric cost against the argument, to separate an operand effect
 // from a measurement artifact.
+// Runs one native loop alone, so `perf stat -e cycles:u` around the process counts
+// core cycles for it. Each of the ITERATIONS passes holds four instructions.
+// The operands are the ones `run` uses.
+pub fn cycles(op: &str) {
+    let ext_b = |x: f64| ext(x).to_bytes();
+    let (a, b) = (ext_b(0.7), ext_b(1.3));
+    let run: fn([u8; 10], [u8; 10]) -> f64 = match op {
+        "base1" => base1,
+        "base2" => base2,
+        "fsin" => n_fsin,
+        "fcos" => n_fcos,
+        "fsincos" => n_fsincos,
+        "fptan" => n_fptan,
+        "f2xm1" => n_f2xm1,
+        "fyl2x" => n_fyl2x,
+        "fyl2xp1" => n_fyl2xp1,
+        "fpatan" => n_fpatan,
+        "fscale" => n_fscale,
+        "fxtract" => n_fxtract,
+        "fprem" => n_fprem,
+        "fprem1" => n_fprem1,
+        "fsqrt" => n_fsqrt,
+        "fadd" => n_fadd,
+        "fmul" => n_fmul,
+        "fdiv" => n_fdiv,
+        "frndint" => n_frndint,
+        "fxam" => n_fxam,
+        "fcom" => n_fcom,
+        _ => {
+            eprintln!("unknown instruction {op}");
+            std::process::exit(2);
+        }
+    };
+    let (a, b) = match op {
+        "f2xm1" => (ext_b(0.3), b),
+        "fyl2x" => (ext_b(3.7), ext_b(1.1)),
+        "fyl2xp1" => (ext_b(0.2), ext_b(1.1)),
+        "fscale" => (a, ext_b(3.0)),
+        "fprem" | "fprem1" => (ext_b(7.3), ext_b(1.1)),
+        _ => (a, b),
+    };
+    println!("{op} {:.3} ns per instruction", run(a, b));
+}
+
 pub fn sweep() {
     let warm = Instant::now();
     while warm.elapsed().as_millis() < 300 {
