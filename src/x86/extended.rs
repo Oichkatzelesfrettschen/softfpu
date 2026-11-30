@@ -455,8 +455,10 @@ fn adjusted(
 /// The class that FXAM reports for a register that holds a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
-    /// An unnormal, a pseudo-infinity or a pseudo-NaN. The instruction raises
-    /// invalid operation for such an operand.
+    /// An unnormal, a pseudo-zero, a pseudo-infinity or a pseudo-NaN: any
+    /// encoding with a clear integer bit and a nonzero exponent field. FXAM
+    /// reports the class and raises no exception. Arithmetic on such an operand
+    /// raises invalid operation, which the instruction caller applies.
     Unsupported,
     /// An infinity-exponent encoding with a set integer bit and a nonzero
     /// fraction, signalling or quiet.
