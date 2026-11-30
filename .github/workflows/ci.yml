@@ -87,3 +87,18 @@ jobs:
           cp TestFloat-3e/build/Linux-x86_64-GCC/testfloat_gen bin/
       - run: echo "$PWD/berkeley/bin" >> "$GITHUB_PATH"
       - run: cargo test --release --test testfloat -- --ignored
+
+  x87-diff:
+    name: x87 hardware differential
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+        working-directory: tools/x87-diff
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: tools/x87-diff
+      - run: cargo run --release -- check 20000
+        working-directory: tools/x87-diff
