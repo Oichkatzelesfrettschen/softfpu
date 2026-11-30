@@ -214,7 +214,10 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                     2 => (n - 1, !0u64 << (63 - n)),
                     _ => (n, 1u64 << 63 | 1 << (62 - n)),
                 };
-                Extended { sign_exponent: negative | (0x3FFF + e), significand: s }
+                Extended {
+                    sign_exponent: negative | (0x3FFF + e),
+                    significand: s,
+                }
             }
             _ => {
                 let e = 0x3FFF + bits[r.below(9) as usize] - r.below(2) as u16;
