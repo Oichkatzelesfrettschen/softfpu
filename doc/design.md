@@ -36,21 +36,15 @@ give the caller enough information for further arithmetic on the intermediate.
 
 ## Inline and cold paths
 
-Each operation owns its format-specific arithmetic and its special cases.
 Addition and multiplication handle normal pairs inline. Extended addition also
 tests for a difference of magnitudes with equal or adjacent exponents. Those
 differences can cancel by many bits and go to the cold path. Division and square
 root normalize finite denormals before calling the same magnitude kernels used
 for normal inputs.
 
-A cold arithmetic path returns two words. For a finished result they contain the
-encoding and flags. For an intermediate they contain the significand, a signed
-24-bit exponent, the sign, and the leading 23 tail bits followed by a sticky
-bit. Decoded operands and the exponents these kernels produce fit in the
-exponent field. Even at `p = 64` the finalizer needs only two places beyond the
-significand for rounding to odd. On a target that returns two words in
-registers, the cold and inline paths share a result without a store. On `wasm32`
-the two words return through memory.
+A cold path packs its result into two words, retaining enough bits for final
+rounding. Targets that return both words in registers avoid a store. On
+`wasm32`, the result passes through memory.
 
 ### Inlining
 
@@ -71,15 +65,11 @@ and exponents near the limits of the extended format. Inlining the rounding step
 improved reduced-precision timing on `wasm32` but slowed native binary32 and
 binary64 addition.
 
-### Data-dependent choices
+### Operand order in addition
 
-Addition selects the operand with the larger exponent with
-`core::hint::select_unpredictable`, which compiles to conditional moves. Without
-it, LLVM compiled the binary64 selection to a branch that mispredicted on half
-of random additions. Conditional moves made binary64 addition faster on random
-operand pairs and slower when the order never changed. An emulator sends every
-guest addition through the same kernel, which mixes the orders of the whole
-program.
+Binary64 addition uses `select_unpredictable` to choose the operand with the
+larger exponent. In the measured build, LLVM emitted conditional moves. Addition
+was faster on random pairs and slower when the larger operand always came first.
 
 ## NaNs and x86
 
