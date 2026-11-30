@@ -16,44 +16,26 @@ pub enum Relation {
     Unordered,
 }
 
-impl Single {
-    /// Compares the operands. Signed zeros compare equal. A NaN gives Unordered.
-    /// A signalling comparison raises INVALID for any NaN. A quiet comparison raises
-    /// it only for a signalling NaN.
-    pub fn compare<N: nan::NanPolicy<Single>>(
-        self,
-        other: Single,
-        signalling: bool,
-    ) -> (Relation, Flags) {
-        single::<N>(self, other, signalling)
-    }
+macro_rules! impl_compare {
+    ($format:ty, $kernel:ident) => {
+        impl $format {
+            /// Compares the operands. Signed zeros compare equal. A NaN gives Unordered.
+            /// A signalling comparison raises INVALID for any NaN. A quiet comparison raises
+            /// it only for a signalling NaN.
+            pub fn compare<N: nan::NanPolicy<$format>>(
+                self,
+                other: $format,
+                signalling: bool,
+            ) -> (Relation, Flags) {
+                $kernel::<N>(self, other, signalling)
+            }
+        }
+    };
 }
 
-impl Double {
-    /// Compares the operands. Signed zeros compare equal. A NaN gives Unordered.
-    /// A signalling comparison raises INVALID for any NaN. A quiet comparison raises
-    /// it only for a signalling NaN.
-    pub fn compare<N: nan::NanPolicy<Double>>(
-        self,
-        other: Double,
-        signalling: bool,
-    ) -> (Relation, Flags) {
-        double::<N>(self, other, signalling)
-    }
-}
-
-impl Extended {
-    /// Compares the operands. Signed zeros compare equal. A NaN gives Unordered.
-    /// A signalling comparison raises INVALID for any NaN. A quiet comparison raises
-    /// it only for a signalling NaN.
-    pub fn compare<N: nan::NanPolicy<Extended>>(
-        self,
-        other: Extended,
-        signalling: bool,
-    ) -> (Relation, Flags) {
-        extended::<N>(self, other, signalling)
-    }
-}
+impl_compare!(Single, single);
+impl_compare!(Double, double);
+impl_compare!(Extended, extended);
 
 // Maps ordered encodings to signed integer keys. Both signed zeros map to zero.
 macro_rules! key {

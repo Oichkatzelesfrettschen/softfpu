@@ -8,83 +8,47 @@ use crate::nan::{self, NanPolicy};
 use crate::result::unfinished;
 use crate::{Computed, Double, Extended, Flags, Rounding, Single};
 
-impl Single {
-    /// Adds the operands. Opposite infinities give the default NaN with INVALID.
-    /// Exact cancellation gives −0 under round-toward-negative and +0 otherwise.
-    /// Two zeros of the same sign keep that sign. NaNs use [`crate::nan::NanPolicy::choose`].
-    pub fn add<N: nan::NanPolicy<Single>>(
-        self,
-        addend: Single,
-        rounding: Rounding,
-    ) -> Computed<Single> {
-        add::<Single, N>(self, addend, false, rounding)
-    }
+macro_rules! impl_addition {
+    ($format:ty) => {
+        impl $format {
+            /// Adds the operands. Opposite infinities give the default NaN with INVALID.
+            /// Exact cancellation gives −0 under round-toward-negative and +0 otherwise.
+            /// Two zeros of the same sign keep that sign. NaNs use [`crate::nan::NanPolicy::choose`].
+            pub fn add<N: nan::NanPolicy<$format>>(
+                self,
+                addend: $format,
+                rounding: Rounding,
+            ) -> Computed<$format> {
+                add::<$format, N>(self, addend, false, rounding)
+            }
 
-    /// Subtracts the second operand. Like-signed infinities give the default NaN
-    /// with INVALID. Zero signs follow addition with the second sign reversed.
-    /// NaN selection receives the original operands in subtraction order.
-    pub fn subtract<N: nan::NanPolicy<Single>>(
-        self,
-        subtrahend: Single,
-        rounding: Rounding,
-    ) -> Computed<Single> {
-        add::<Single, N>(self, subtrahend, true, rounding)
-    }
+            /// Subtracts the second operand. Like-signed infinities give the default NaN
+            /// with INVALID. Zero signs follow addition with the second sign reversed.
+            /// NaN selection receives the original operands in subtraction order.
+            pub fn subtract<N: nan::NanPolicy<$format>>(
+                self,
+                subtrahend: $format,
+                rounding: Rounding,
+            ) -> Computed<$format> {
+                add::<$format, N>(self, subtrahend, true, rounding)
+            }
+        }
+    };
 }
 
-impl Double {
-    /// Adds the operands. Opposite infinities give the default NaN with INVALID.
-    /// Exact cancellation gives −0 under round-toward-negative and +0 otherwise.
-    /// Two zeros of the same sign keep that sign. NaNs use [`crate::nan::NanPolicy::choose`].
-    pub fn add<N: nan::NanPolicy<Double>>(
-        self,
-        addend: Double,
-        rounding: Rounding,
-    ) -> Computed<Double> {
-        add::<Double, N>(self, addend, false, rounding)
-    }
-
-    /// Subtracts the second operand. Like-signed infinities give the default NaN
-    /// with INVALID. Zero signs follow addition with the second sign reversed.
-    /// NaN selection receives the original operands in subtraction order.
-    pub fn subtract<N: nan::NanPolicy<Double>>(
-        self,
-        subtrahend: Double,
-        rounding: Rounding,
-    ) -> Computed<Double> {
-        add::<Double, N>(self, subtrahend, true, rounding)
-    }
-}
-
-impl Extended {
-    /// Adds the operands. Opposite infinities give the default NaN with INVALID.
-    /// Exact cancellation gives −0 under round-toward-negative and +0 otherwise.
-    /// Two zeros of the same sign keep that sign. NaNs use [`crate::nan::NanPolicy::choose`].
-    pub fn add<N: nan::NanPolicy<Extended>>(
-        self,
-        addend: Extended,
-        rounding: Rounding,
-    ) -> Computed<Extended> {
-        add::<Extended, N>(self, addend, false, rounding)
-    }
-
-    /// Subtracts the second operand. Like-signed infinities give the default NaN
-    /// with INVALID. Zero signs follow addition with the second sign reversed.
-    /// NaN selection receives the original operands in subtraction order.
-    pub fn subtract<N: nan::NanPolicy<Extended>>(
-        self,
-        subtrahend: Extended,
-        rounding: Rounding,
-    ) -> Computed<Extended> {
-        add::<Extended, N>(self, subtrahend, true, rounding)
-    }
-}
+impl_addition!(Single);
+impl_addition!(Double);
+impl_addition!(Extended);
 
 trait Addition: Format {
     // `add` calls `sum_inline` only if both operands are normal. For the
     // 80-bit format, `inline` also excludes magnitude subtraction when
     // the exponents are equal or adjacent.
-    fn inline(self, other: Self, subtract: bool) -> bool;
+    fn inline(self, other: Self, _: bool) -> bool {
+        self.is_normal() & other.is_normal()
+    }
+
+    #[inline]
     fn sum_inline(
         a_negative: bool,
         a_exponent: i32,
@@ -92,38 +56,12 @@ trait Addition: Format {
         b_negative: bool,
         b_exponent: i32,
         b: u64,
-    ) -> Option<(bool, i32, u64, u64)>;
+    ) -> Option<(bool, i32, u64, u64)> {
+        sum64(a_negative, a_exponent, a, b_negative, b_exponent, b)
+    }
 
     // Returns the sum of two finite nonzero values. The 80-bit format uses
     // the 128-bit form, `sum128`, and the others use the 64-bit form, `sum64`.
-    fn sum(
-        a_negative: bool,
-        a_exponent: i32,
-        a: u64,
-        b_negative: bool,
-        b_exponent: i32,
-        b: u64,
-    ) -> Option<(bool, i32, u64, u64)>;
-}
-
-impl Addition for Single {
-    #[inline]
-    fn inline(self, other: Single, _: bool) -> bool {
-        self.is_normal() & other.is_normal()
-    }
-
-    #[inline]
-    fn sum_inline(
-        a_negative: bool,
-        a_exponent: i32,
-        a: u64,
-        b_negative: bool,
-        b_exponent: i32,
-        b: u64,
-    ) -> Option<(bool, i32, u64, u64)> {
-        sum64(a_negative, a_exponent, a, b_negative, b_exponent, b)
-    }
-
     #[inline(always)]
     fn sum(
         a_negative: bool,
@@ -137,36 +75,9 @@ impl Addition for Single {
     }
 }
 
-impl Addition for Double {
-    #[inline]
-    fn inline(self, other: Double, _: bool) -> bool {
-        self.is_normal() & other.is_normal()
-    }
+impl Addition for Single {}
 
-    #[inline]
-    fn sum_inline(
-        a_negative: bool,
-        a_exponent: i32,
-        a: u64,
-        b_negative: bool,
-        b_exponent: i32,
-        b: u64,
-    ) -> Option<(bool, i32, u64, u64)> {
-        sum64(a_negative, a_exponent, a, b_negative, b_exponent, b)
-    }
-
-    #[inline(always)]
-    fn sum(
-        a_negative: bool,
-        a_exponent: i32,
-        a: u64,
-        b_negative: bool,
-        b_exponent: i32,
-        b: u64,
-    ) -> Option<(bool, i32, u64, u64)> {
-        sum64(a_negative, a_exponent, a, b_negative, b_exponent, b)
-    }
-}
+impl Addition for Double {}
 
 impl Addition for Extended {
     // A difference of magnitudes with equal or adjacent exponents goes to the

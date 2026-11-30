@@ -7,29 +7,21 @@ use crate::result::unfinished;
 use crate::round::UnroundedMagnitude;
 use crate::{Computed, Double, Extended, Flags, Single};
 
-impl Single {
-    /// Computes the square root. Preserves signed zero and positive infinity. A negative
-    /// nonzero operand gives the default NaN with INVALID. A NaN uses [`crate::nan::NanPolicy::quiet`].
-    pub fn sqrt<N: nan::NanPolicy<Single>>(self) -> Computed<Single> {
-        sqrt::<Single, N>(self, single)
-    }
+macro_rules! impl_sqrt {
+    ($format:ty, $kernel:ident) => {
+        impl $format {
+            /// Computes the square root. Preserves signed zero and positive infinity. A negative
+            /// nonzero operand gives the default NaN with INVALID. A NaN uses [`crate::nan::NanPolicy::quiet`].
+            pub fn sqrt<N: nan::NanPolicy<$format>>(self) -> Computed<$format> {
+                sqrt::<$format, N>(self, $kernel)
+            }
+        }
+    };
 }
 
-impl Double {
-    /// Computes the square root. Preserves signed zero and positive infinity. A negative
-    /// nonzero operand gives the default NaN with INVALID. A NaN uses [`crate::nan::NanPolicy::quiet`].
-    pub fn sqrt<N: nan::NanPolicy<Double>>(self) -> Computed<Double> {
-        sqrt::<Double, N>(self, double)
-    }
-}
-
-impl Extended {
-    /// Computes the square root. Preserves signed zero and positive infinity. A negative
-    /// nonzero operand gives the default NaN with INVALID. A NaN uses [`crate::nan::NanPolicy::quiet`].
-    pub fn sqrt<N: nan::NanPolicy<Extended>>(self) -> Computed<Extended> {
-        sqrt::<Extended, N>(self, extended)
-    }
-}
+impl_sqrt!(Single, single);
+impl_sqrt!(Double, double);
+impl_sqrt!(Extended, extended);
 
 // Dispatches the positive finite magnitude to its format's kernel.
 #[inline]

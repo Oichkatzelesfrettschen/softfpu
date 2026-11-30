@@ -18,7 +18,61 @@ pub enum InvalidConversion {
     NegativeOverflow,
 }
 
+macro_rules! to_integer_methods {
+    ($($name:ident => $signed:ty),+ $(,)?) => {
+        $(
+            /// Rounds to a signed integer, then checks the destination range. Returns
+            /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
+            /// value. On success, inexact records a discarded nonzero fraction.
+            #[inline]
+            pub fn $name(self, rounding: Rounding) -> Result<Rounded<$signed>, InvalidConversion> {
+                to_integer(self, rounding, <$signed>::BITS).map(|r| r.map(|value| value as $signed))
+            }
+        )+
+        /// Rounds to a signed integer, then checks the destination range. Returns
+        /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
+        /// value. On success, inexact records a discarded nonzero fraction.
+        #[inline]
+        pub fn to_i64(self, rounding: Rounding) -> Result<Rounded<i64>, InvalidConversion> {
+            to_integer(self, rounding, 64)
+        }
+    };
+}
+
+macro_rules! from_i64 {
+    () => {
+        /// Converts an i64 to this format. Zero finishes as +0. Nonzero inputs
+        /// return an exact intermediate to round at the destination precision.
+        #[inline]
+        pub fn from_i64(value: i64) -> Computed<Self> {
+            binary_from_i64(value)
+        }
+    };
+}
+
+macro_rules! widen_from {
+    ($name:ident, $source:ty) => {
+        /// Widens exactly, preserving the sign of zeros and infinities. For NaNs,
+        /// the source policy exports the payload and the destination policy imports it.
+        pub fn $name<N: NanPolicy<Self> + NanPolicy<$source>>(value: $source) -> (Self, Flags) {
+            widen::<$source, Self, N>(value)
+        }
+    };
+}
+
+macro_rules! narrow_to {
+    ($name:ident, $destination:ty) => {
+        /// Narrows a finite nonzero operand through an exact intermediate. Returns a
+        /// finished signed zero, signed infinity or policy-converted NaN for other inputs.
+        pub fn $name<N: NanPolicy<Self> + NanPolicy<$destination>>(self) -> Computed<$destination> {
+            narrow::<Self, $destination, N>(self)
+        }
+    };
+}
+
 impl Single {
+    to_integer_methods!(to_i32 => i32);
+
     /// Converts an i32 to binary32. Zero finishes as +0. Nonzero inputs return
     /// an exact intermediate to round at binary32 precision.
     #[inline]
@@ -36,31 +90,12 @@ impl Single {
         )
     }
 
-    /// Rounds to a signed integer, then checks the destination range. Returns
-    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
-    /// value. On success, inexact records a discarded nonzero fraction.
-    #[inline]
-    pub fn to_i32(self, rounding: Rounding) -> Result<Rounded<i32>, InvalidConversion> {
-        to_integer(self, rounding, 32).map(|r| r.map(|value| value as i32))
-    }
-
-    /// Converts an i64 to binary32. Zero finishes as +0. Nonzero inputs return
-    /// an exact intermediate to round at binary32 precision.
-    #[inline]
-    pub fn from_i64(value: i64) -> Computed<Single> {
-        binary_from_i64(value)
-    }
-
-    /// Rounds to a signed integer, then checks the destination range. Returns
-    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
-    /// value. On success, inexact records a discarded nonzero fraction.
-    #[inline]
-    pub fn to_i64(self, rounding: Rounding) -> Result<Rounded<i64>, InvalidConversion> {
-        to_integer(self, rounding, 64)
-    }
+    from_i64!();
 }
 
 impl Double {
+    to_integer_methods!(to_i32 => i32);
+
     /// Converts an i32 exactly to binary64.
     #[inline]
     pub fn from_i32(value: i32) -> Double {
@@ -74,45 +109,16 @@ impl Double {
         Double(u64::from(value < 0) << 63 | bits)
     }
 
-    /// Rounds to a signed integer, then checks the destination range. Returns
-    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
-    /// value. On success, inexact records a discarded nonzero fraction.
-    #[inline]
-    pub fn to_i32(self, rounding: Rounding) -> Result<Rounded<i32>, InvalidConversion> {
-        to_integer(self, rounding, 32).map(|r| r.map(|value| value as i32))
-    }
+    from_i64!();
 
-    /// Converts an i64 to binary64. Zero finishes as +0. Nonzero inputs return
-    /// an exact intermediate to round at binary64 precision.
-    #[inline]
-    pub fn from_i64(value: i64) -> Computed<Double> {
-        binary_from_i64(value)
-    }
+    widen_from!(from_single, Single);
 
-    /// Rounds to a signed integer, then checks the destination range. Returns
-    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
-    /// value. On success, inexact records a discarded nonzero fraction.
-    #[inline]
-    pub fn to_i64(self, rounding: Rounding) -> Result<Rounded<i64>, InvalidConversion> {
-        to_integer(self, rounding, 64)
-    }
-
-    /// Widens exactly, preserving the sign of zeros and infinities. For NaNs,
-    /// the source policy exports the payload and the destination policy imports it.
-    pub fn from_single<N: nan::NanPolicy<Double> + nan::NanPolicy<Single>>(
-        value: Single,
-    ) -> (Double, Flags) {
-        widen::<Single, Double, N>(value)
-    }
-
-    /// Narrows a finite nonzero operand through an exact intermediate. Returns a
-    /// finished signed zero, signed infinity or policy-converted NaN for other inputs.
-    pub fn to_single<N: nan::NanPolicy<Double> + nan::NanPolicy<Single>>(self) -> Computed<Single> {
-        narrow::<Double, Single, N>(self)
-    }
+    narrow_to!(to_single, Single);
 }
 
 impl Extended {
+    to_integer_methods!(to_i16 => i16, to_i32 => i32);
+
     /// Converts a signed 64-bit integer exactly.
     #[inline]
     pub fn from_i64(value: i64) -> Extended {
@@ -127,30 +133,6 @@ impl Extended {
         }
     }
 
-    /// Rounds to a signed integer, then checks the destination range. Returns
-    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
-    /// value. On success, inexact records a discarded nonzero fraction.
-    #[inline]
-    pub fn to_i16(self, rounding: Rounding) -> Result<Rounded<i16>, InvalidConversion> {
-        to_integer(self, rounding, 16).map(|r| r.map(|value| value as i16))
-    }
-
-    /// Rounds to a signed integer, then checks the destination range. Returns
-    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
-    /// value. On success, inexact records a discarded nonzero fraction.
-    #[inline]
-    pub fn to_i32(self, rounding: Rounding) -> Result<Rounded<i32>, InvalidConversion> {
-        to_integer(self, rounding, 32).map(|r| r.map(|value| value as i32))
-    }
-
-    /// Rounds to a signed integer, then checks the destination range. Returns
-    /// [`crate::InvalidConversion`] for NaN, infinity or an out-of-range rounded
-    /// value. On success, inexact records a discarded nonzero fraction.
-    #[inline]
-    pub fn to_i64(self, rounding: Rounding) -> Result<Rounded<i64>, InvalidConversion> {
-        to_integer(self, rounding, 64)
-    }
-
     /// Rounds to an integral extended value without applying precision control.
     /// Preserves zero signs and infinities. A NaN uses [`crate::nan::NanPolicy::quiet`].
     /// Sets inexact if rounding changes a finite value.
@@ -161,37 +143,13 @@ impl Extended {
         round_to_integral::<N>(self, rounding)
     }
 
-    /// Widens exactly, preserving the sign of zeros and infinities. For NaNs,
-    /// the source policy exports the payload and the destination policy imports it.
-    pub fn from_single<N: nan::NanPolicy<Extended> + nan::NanPolicy<Single>>(
-        value: Single,
-    ) -> (Extended, Flags) {
-        widen::<Single, Extended, N>(value)
-    }
+    widen_from!(from_single, Single);
 
-    /// Widens exactly, preserving the sign of zeros and infinities. For NaNs,
-    /// the source policy exports the payload and the destination policy imports it.
-    pub fn from_double<N: nan::NanPolicy<Extended> + nan::NanPolicy<Double>>(
-        value: Double,
-    ) -> (Extended, Flags) {
-        widen::<Double, Extended, N>(value)
-    }
+    widen_from!(from_double, Double);
 
-    /// Narrows a finite nonzero operand through an exact intermediate. Returns a
-    /// finished signed zero, signed infinity or policy-converted NaN for other inputs.
-    pub fn to_single<N: nan::NanPolicy<Extended> + nan::NanPolicy<Single>>(
-        self,
-    ) -> Computed<Single> {
-        narrow::<Extended, Single, N>(self)
-    }
+    narrow_to!(to_single, Single);
 
-    /// Narrows a finite nonzero operand through an exact intermediate. Returns a
-    /// finished signed zero, signed infinity or policy-converted NaN for other inputs.
-    pub fn to_double<N: nan::NanPolicy<Extended> + nan::NanPolicy<Double>>(
-        self,
-    ) -> Computed<Double> {
-        narrow::<Extended, Double, N>(self)
-    }
+    narrow_to!(to_double, Double);
 }
 
 // Conversions to integers (doc/conversions.md#conversion-to-a-signed-integer).

@@ -6,29 +6,24 @@ use crate::nan::{self, NanPolicy};
 use crate::result::unfinished;
 use crate::{Computed, Double, Extended, Flags, Single};
 
-impl Single {
-    /// Multiplies the operands. Zero times infinity gives the default NaN with INVALID.
-    /// The product sign is the exclusive OR of the signs. NaNs use [`crate::nan::NanPolicy::choose`].
-    pub fn multiply<N: nan::NanPolicy<Single>>(self, multiplier: Single) -> Computed<Single> {
-        multiply::<Single, N>(self, multiplier)
-    }
+macro_rules! impl_multiply {
+    ($format:ty) => {
+        impl $format {
+            /// Multiplies the operands. Zero times infinity gives the default NaN with INVALID.
+            /// The product sign is the exclusive OR of the signs. NaNs use [`crate::nan::NanPolicy::choose`].
+            pub fn multiply<N: nan::NanPolicy<$format>>(
+                self,
+                multiplier: $format,
+            ) -> Computed<$format> {
+                multiply::<$format, N>(self, multiplier)
+            }
+        }
+    };
 }
 
-impl Double {
-    /// Multiplies the operands. Zero times infinity gives the default NaN with INVALID.
-    /// The product sign is the exclusive OR of the signs. NaNs use [`crate::nan::NanPolicy::choose`].
-    pub fn multiply<N: nan::NanPolicy<Double>>(self, multiplier: Double) -> Computed<Double> {
-        multiply::<Double, N>(self, multiplier)
-    }
-}
-
-impl Extended {
-    /// Multiplies the operands. Zero times infinity gives the default NaN with INVALID.
-    /// The product sign is the exclusive OR of the signs. NaNs use [`crate::nan::NanPolicy::choose`].
-    pub fn multiply<N: nan::NanPolicy<Extended>>(self, multiplier: Extended) -> Computed<Extended> {
-        multiply::<Extended, N>(self, multiplier)
-    }
-}
+impl_multiply!(Single);
+impl_multiply!(Double);
+impl_multiply!(Extended);
 
 trait Multiplication: Format {
     // Returns the product of two normalized significands as (high, low).

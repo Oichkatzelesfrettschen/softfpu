@@ -123,26 +123,20 @@ pub fn round_unmasked(
     }
 }
 
-/// Rounds to the destination integer width. NaN, infinity or an out-of-range
-/// rounded value returns the most negative integer with IE alone.
-#[inline]
-pub fn to_i16(a: Extended, rounding: Rounding) -> Rounded<i16> {
-    indefinite(a.to_i16(rounding), i16::MIN)
+macro_rules! to_integer {
+    ($convert:ident, $integer:ty) => {
+        /// Rounds to the destination integer width. NaN, infinity or an out-of-range
+        /// rounded value returns the most negative integer with IE alone.
+        #[inline]
+        pub fn $convert(a: Extended, rounding: Rounding) -> Rounded<$integer> {
+            indefinite(a.$convert(rounding), <$integer>::MIN)
+        }
+    };
 }
 
-/// Rounds to the destination integer width. NaN, infinity or an out-of-range
-/// rounded value returns the most negative integer with IE alone.
-#[inline]
-pub fn to_i32(a: Extended, rounding: Rounding) -> Rounded<i32> {
-    indefinite(a.to_i32(rounding), i32::MIN)
-}
-
-/// Rounds to the destination integer width. NaN, infinity or an out-of-range
-/// rounded value returns the most negative integer with IE alone.
-#[inline]
-pub fn to_i64(a: Extended, rounding: Rounding) -> Rounded<i64> {
-    indefinite(a.to_i64(rounding), i64::MIN)
-}
+to_integer!(to_i16, i16);
+to_integer!(to_i32, i32);
+to_integer!(to_i64, i64);
 
 /// Rounds to an integral extended value under the x86 NaN policy.
 /// A zero result retains its sign. Precision control does not apply.

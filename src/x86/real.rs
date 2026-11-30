@@ -64,159 +64,96 @@ pub trait Real: Copy {
     fn unmasked_exceptions(value: Unrounded<Self>, rounding: Rounding) -> Exceptions;
 }
 
+macro_rules! real_methods {
+    (discarded: $discarded:literal, normal_exponents: $min:literal ..= $max:literal) => {
+        const DEFAULT_NAN: Self = <X86 as NanPolicy<Self>>::DEFAULT;
+
+        #[inline]
+        fn is_signalling_nan(value: Self) -> bool {
+            <X86 as NanPolicy<Self>>::is_signalling(value)
+        }
+
+        #[inline]
+        fn add(a: Self, b: Self, rounding: Rounding) -> Computed<Self> {
+            a.add::<X86>(b, rounding).map_exceptions(Exceptions::from)
+        }
+
+        #[inline]
+        fn subtract(a: Self, b: Self, rounding: Rounding) -> Computed<Self> {
+            a.subtract::<X86>(b, rounding)
+                .map_exceptions(Exceptions::from)
+        }
+
+        #[inline]
+        fn multiply(a: Self, b: Self) -> Computed<Self> {
+            a.multiply::<X86>(b).map_exceptions(Exceptions::from)
+        }
+
+        #[inline]
+        fn divide(a: Self, b: Self) -> Computed<Self> {
+            a.divide::<X86>(b).map_exceptions(Exceptions::from)
+        }
+
+        #[inline]
+        fn sqrt(a: Self) -> Computed<Self> {
+            a.sqrt::<X86>().map_exceptions(Exceptions::from)
+        }
+
+        #[inline]
+        fn compare(a: Self, b: Self, signalling: bool) -> (Relation, Exceptions) {
+            let (relation, flags) = a.compare::<X86>(b, signalling);
+            (relation, Exceptions::from(flags))
+        }
+
+        #[inline]
+        fn to_i32(value: Self, rounding: Rounding) -> Rounded<i32> {
+            indefinite(value.to_i32(rounding), i32::MIN)
+        }
+
+        #[inline]
+        fn from_i64(value: i64) -> Computed<Self> {
+            Self::from_i64(value).map_exceptions(Exceptions::from)
+        }
+
+        #[inline]
+        fn to_i64(value: Self, rounding: Rounding) -> Rounded<i64> {
+            indefinite(value.to_i64(rounding), i64::MIN)
+        }
+
+        #[inline]
+        fn round(value: Unrounded<Self>, rounding: Rounding) -> Rounded<Self> {
+            value
+                .round(rounding, Tininess::AfterRounding)
+                .map_exceptions(Exceptions::from)
+        }
+
+        #[inline]
+        fn unmasked_exceptions(value: Unrounded<Self>, rounding: Rounding) -> Exceptions {
+            let (negative, exponent, significand, extra) = value.parts();
+            let (exponent, _, inexact, _) =
+                round::unbounded(negative, exponent, significand, extra, rounding, $discarded);
+            Exceptions::OE.when(exponent > $max)
+                | Exceptions::UE.when(exponent < $min)
+                | Exceptions::PE.when(inexact)
+        }
+    };
+}
+
 impl Real for Single {
-    const DEFAULT_NAN: Single = Single(0xFFC0_0000);
-
-    #[inline]
-    fn is_signalling_nan(value: Single) -> bool {
-        <X86 as NanPolicy<Single>>::is_signalling(value)
-    }
-
-    #[inline]
-    fn add(a: Single, b: Single, rounding: Rounding) -> Computed<Single> {
-        a.add::<X86>(b, rounding).map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn subtract(a: Single, b: Single, rounding: Rounding) -> Computed<Single> {
-        a.subtract::<X86>(b, rounding)
-            .map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn multiply(a: Single, b: Single) -> Computed<Single> {
-        a.multiply::<X86>(b).map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn divide(a: Single, b: Single) -> Computed<Single> {
-        a.divide::<X86>(b).map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn sqrt(a: Single) -> Computed<Single> {
-        a.sqrt::<X86>().map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn compare(a: Single, b: Single, signalling: bool) -> (Relation, Exceptions) {
-        let (relation, flags) = a.compare::<X86>(b, signalling);
-        (relation, Exceptions::from(flags))
-    }
+    real_methods!(discarded: 40, normal_exponents: -126..=127);
 
     #[inline]
     fn from_i32(value: i32) -> Computed<Single> {
         Single::from_i32(value).map_exceptions(Exceptions::from)
     }
-
-    #[inline]
-    fn to_i32(value: Single, rounding: Rounding) -> Rounded<i32> {
-        indefinite(value.to_i32(rounding), i32::MIN)
-    }
-
-    #[inline]
-    fn from_i64(value: i64) -> Computed<Single> {
-        Single::from_i64(value).map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn to_i64(value: Single, rounding: Rounding) -> Rounded<i64> {
-        indefinite(value.to_i64(rounding), i64::MIN)
-    }
-
-    #[inline]
-    fn round(value: Unrounded<Single>, rounding: Rounding) -> Rounded<Single> {
-        value
-            .round(rounding, Tininess::AfterRounding)
-            .map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn unmasked_exceptions(value: Unrounded<Single>, rounding: Rounding) -> Exceptions {
-        let (negative, exponent, significand, extra) = value.parts();
-        let (exponent, _, inexact, _) =
-            round::unbounded(negative, exponent, significand, extra, rounding, 40);
-        Exceptions::OE.when(exponent > 127)
-            | Exceptions::UE.when(exponent < -126)
-            | Exceptions::PE.when(inexact)
-    }
 }
 
 impl Real for Double {
-    const DEFAULT_NAN: Double = Double(0xFFF8_0000_0000_0000);
-
-    #[inline]
-    fn is_signalling_nan(value: Double) -> bool {
-        <X86 as NanPolicy<Double>>::is_signalling(value)
-    }
-
-    #[inline]
-    fn add(a: Double, b: Double, rounding: Rounding) -> Computed<Double> {
-        a.add::<X86>(b, rounding).map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn subtract(a: Double, b: Double, rounding: Rounding) -> Computed<Double> {
-        a.subtract::<X86>(b, rounding)
-            .map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn multiply(a: Double, b: Double) -> Computed<Double> {
-        a.multiply::<X86>(b).map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn divide(a: Double, b: Double) -> Computed<Double> {
-        a.divide::<X86>(b).map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn sqrt(a: Double) -> Computed<Double> {
-        a.sqrt::<X86>().map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn compare(a: Double, b: Double, signalling: bool) -> (Relation, Exceptions) {
-        let (relation, flags) = a.compare::<X86>(b, signalling);
-        (relation, Exceptions::from(flags))
-    }
+    real_methods!(discarded: 11, normal_exponents: -1022..=1023);
 
     // The conversion is exact, so the result is always Finished.
     #[inline]
     fn from_i32(value: i32) -> Computed<Double> {
         Computed::Finished(Double::from_i32(value), Exceptions::NONE)
-    }
-
-    #[inline]
-    fn to_i32(value: Double, rounding: Rounding) -> Rounded<i32> {
-        indefinite(value.to_i32(rounding), i32::MIN)
-    }
-
-    #[inline]
-    fn from_i64(value: i64) -> Computed<Double> {
-        Double::from_i64(value).map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn to_i64(value: Double, rounding: Rounding) -> Rounded<i64> {
-        indefinite(value.to_i64(rounding), i64::MIN)
-    }
-
-    #[inline]
-    fn round(value: Unrounded<Double>, rounding: Rounding) -> Rounded<Double> {
-        value
-            .round(rounding, Tininess::AfterRounding)
-            .map_exceptions(Exceptions::from)
-    }
-
-    #[inline]
-    fn unmasked_exceptions(value: Unrounded<Double>, rounding: Rounding) -> Exceptions {
-        let (negative, exponent, significand, extra) = value.parts();
-        let (exponent, _, inexact, _) =
-            round::unbounded(negative, exponent, significand, extra, rounding, 11);
-        Exceptions::OE.when(exponent > 1023)
-            | Exceptions::UE.when(exponent < -1022)
-            | Exceptions::PE.when(inexact)
     }
 }

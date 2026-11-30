@@ -116,41 +116,30 @@ impl<F> Unrounded<F> {
     }
 }
 
-impl Unrounded<Single> {
-    /// Rounds once on the destination grid using the selected tininess rule.
-    /// Masked overflow gives infinity or the largest finite magnitude according to
-    /// `rounding`. Masked underflow requires a tiny, inexact result.
-    #[inline]
-    pub fn round(self, rounding: Rounding, tininess: Tininess) -> Rounded<Single> {
-        binary::<24, -126, 0xFF>(
-            self.negative,
-            self.exponent,
-            self.significand,
-            self.extra,
-            rounding,
-            tininess,
-        )
-        .map(|bits| Single(bits as u32))
-    }
+macro_rules! binary_round {
+    ($format:ty, $round:path, $from_bits:expr) => {
+        impl Unrounded<$format> {
+            /// Rounds once on the destination grid using the selected tininess rule.
+            /// Masked overflow gives infinity or the largest finite magnitude according to
+            /// `rounding`. Masked underflow requires a tiny, inexact result.
+            #[inline]
+            pub fn round(self, rounding: Rounding, tininess: Tininess) -> Rounded<$format> {
+                $round(
+                    self.negative,
+                    self.exponent,
+                    self.significand,
+                    self.extra,
+                    rounding,
+                    tininess,
+                )
+                .map($from_bits)
+            }
+        }
+    };
 }
 
-impl Unrounded<Double> {
-    /// Rounds once on the destination grid using the selected tininess rule.
-    /// Masked overflow gives infinity or the largest finite magnitude according to
-    /// `rounding`. Masked underflow requires a tiny, inexact result.
-    #[inline]
-    pub fn round(self, rounding: Rounding, tininess: Tininess) -> Rounded<Double> {
-        binary::<53, -1022, 0x7FF>(
-            self.negative,
-            self.exponent,
-            self.significand,
-            self.extra,
-            rounding,
-            tininess,
-        )
-        .map(Double)
-    }
-}
+binary_round!(Single, binary::<24, -126, 0xFF>, |bits| Single(bits as u32));
+binary_round!(Double, binary::<53, -1022, 0x7FF>, Double);
 
 impl Unrounded<Extended> {
     /// Rounds once on the extended grid at `precision` using the selected tininess rule.

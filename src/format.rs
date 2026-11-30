@@ -28,8 +28,8 @@ pub struct Extended {
     pub significand: u64,
 }
 
-macro_rules! adjacent_values {
-    () => {
+macro_rules! binary_methods {
+    ($word:ty, fraction_bits: $fraction_bits:literal, exponent_mask: $exponent_mask:literal) => {
         /// Returns the next representable value toward positive infinity.
         /// Either signed zero steps to the smallest positive subnormal.
         /// Positive infinity and every NaN retain their exact bit patterns.
@@ -57,63 +57,40 @@ macro_rules! adjacent_values {
                 Self(self.0 - 1)
             }
         }
+
+        /// Returns the sign bit, including for zero and NaN.
+        #[inline]
+        pub fn negative(self) -> bool {
+            self.0 >> (<$word>::BITS - 1) != 0
+        }
+
+        /// Returns the raw biased exponent field.
+        #[inline]
+        pub fn exponent(self) -> i32 {
+            ((self.0 >> $fraction_bits) & $exponent_mask) as i32
+        }
+
+        /// Returns the unsigned fraction field.
+        #[inline]
+        pub fn fraction(self) -> $word {
+            self.0 & ((1 << $fraction_bits) - 1)
+        }
+
+        /// Returns true for a NaN encoding.
+        #[inline]
+        pub fn is_nan(self) -> bool {
+            let magnitude = self.0 & (<$word>::MAX >> 1);
+            magnitude > $exponent_mask << $fraction_bits
+        }
     };
 }
 
 impl Single {
-    adjacent_values!();
-
-    /// Returns the sign bit, including for zero and NaN.
-    #[inline]
-    pub fn negative(self) -> bool {
-        self.0 >> 31 != 0
-    }
-
-    /// Returns the raw biased exponent field.
-    #[inline]
-    pub fn exponent(self) -> i32 {
-        ((self.0 >> 23) & 0xFF) as i32
-    }
-
-    /// Returns the unsigned fraction field.
-    #[inline]
-    pub fn fraction(self) -> u32 {
-        self.0 & 0x7F_FFFF
-    }
-
-    /// Returns true for a NaN encoding.
-    #[inline]
-    pub fn is_nan(self) -> bool {
-        self.0 & 0x7FFF_FFFF > 0x7F80_0000
-    }
+    binary_methods!(u32, fraction_bits: 23, exponent_mask: 0xFF);
 }
 
 impl Double {
-    adjacent_values!();
-
-    /// Returns the sign bit, including for zero and NaN.
-    #[inline]
-    pub fn negative(self) -> bool {
-        self.0 >> 63 != 0
-    }
-
-    /// Returns the raw biased exponent field.
-    #[inline]
-    pub fn exponent(self) -> i32 {
-        ((self.0 >> 52) & 0x7FF) as i32
-    }
-
-    /// Returns the unsigned fraction field.
-    #[inline]
-    pub fn fraction(self) -> u64 {
-        self.0 & 0xF_FFFF_FFFF_FFFF
-    }
-
-    /// Returns true for a NaN encoding.
-    #[inline]
-    pub fn is_nan(self) -> bool {
-        self.0 & 0x7FFF_FFFF_FFFF_FFFF > 0x7FF0_0000_0000_0000
-    }
+    binary_methods!(u64, fraction_bits: 52, exponent_mask: 0x7FF);
 }
 
 impl Extended {

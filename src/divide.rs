@@ -7,35 +7,23 @@ use crate::result::unfinished;
 use crate::round::UnroundedMagnitude;
 use crate::{Computed, Double, Extended, Flags, Single};
 
-impl Single {
-    /// Divides by the second operand. Zero divided by zero and infinity divided by
-    /// infinity give the default NaN with INVALID. A finite nonzero dividend over zero
-    /// gives signed infinity with DIVIDE_BY_ZERO. NaNs use [`crate::nan::NanPolicy::choose`].
-    /// For other operands the quotient sign is the exclusive OR of the signs.
-    pub fn divide<N: nan::NanPolicy<Single>>(self, divisor: Single) -> Computed<Single> {
-        divide::<Single, N>(self, divisor, single)
-    }
+macro_rules! impl_divide {
+    ($format:ty, $kernel:ident) => {
+        impl $format {
+            /// Divides by the second operand. Zero divided by zero and infinity divided by
+            /// infinity give the default NaN with INVALID. A finite nonzero dividend over zero
+            /// gives signed infinity with DIVIDE_BY_ZERO. NaNs use [`crate::nan::NanPolicy::choose`].
+            /// For other operands the quotient sign is the exclusive OR of the signs.
+            pub fn divide<N: nan::NanPolicy<$format>>(self, divisor: $format) -> Computed<$format> {
+                divide::<$format, N>(self, divisor, $kernel)
+            }
+        }
+    };
 }
 
-impl Double {
-    /// Divides by the second operand. Zero divided by zero and infinity divided by
-    /// infinity give the default NaN with INVALID. A finite nonzero dividend over zero
-    /// gives signed infinity with DIVIDE_BY_ZERO. NaNs use [`crate::nan::NanPolicy::choose`].
-    /// For other operands the quotient sign is the exclusive OR of the signs.
-    pub fn divide<N: nan::NanPolicy<Double>>(self, divisor: Double) -> Computed<Double> {
-        divide::<Double, N>(self, divisor, double)
-    }
-}
-
-impl Extended {
-    /// Divides by the second operand. Zero divided by zero and infinity divided by
-    /// infinity give the default NaN with INVALID. A finite nonzero dividend over zero
-    /// gives signed infinity with DIVIDE_BY_ZERO. NaNs use [`crate::nan::NanPolicy::choose`].
-    /// For other operands the quotient sign is the exclusive OR of the signs.
-    pub fn divide<N: nan::NanPolicy<Extended>>(self, divisor: Extended) -> Computed<Extended> {
-        divide::<Extended, N>(self, divisor, extended)
-    }
-}
+impl_divide!(Single, single);
+impl_divide!(Double, double);
+impl_divide!(Extended, extended);
 
 // Decodes finite operands and delegates special cases to the cold path.
 #[inline]
