@@ -105,6 +105,41 @@ fn accessors() {
     );
 }
 
+#[test]
+fn adjacent_values_match_the_binary_formats() {
+    macro_rules! check {
+        ($format:ident, $native:ty) => {{
+            let min_normal = <$native>::MIN_POSITIVE.to_bits();
+            let infinity = <$native>::INFINITY.to_bits();
+            for sign in [0, (-0.0 as $native).to_bits()] {
+                for magnitude in [
+                    0,
+                    1,
+                    min_normal - 1,
+                    min_normal,
+                    (1.0 as $native).to_bits(),
+                    infinity - 1,
+                    infinity,
+                ] {
+                    let bits = sign | magnitude;
+                    let value = <$native>::from_bits(bits);
+                    assert_eq!($format(bits).next_up().0, value.next_up().to_bits());
+                    assert_eq!($format(bits).next_down().0, value.next_down().to_bits());
+                }
+
+                for nan in [infinity | 1, <$native>::NAN.to_bits() | 17] {
+                    let value = $format(sign | nan);
+                    assert_eq!(value.next_up(), value);
+                    assert_eq!(value.next_down(), value);
+                }
+            }
+        }};
+    }
+
+    check!(Single, f32);
+    check!(Double, f64);
+}
+
 // Rounds exact intermediates built by hand and checks the results.
 #[test]
 fn hand_built_intermediates() {

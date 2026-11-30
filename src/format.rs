@@ -28,7 +28,41 @@ pub struct Extended {
     pub significand: u64,
 }
 
+macro_rules! adjacent_values {
+    () => {
+        /// Returns the next representable value toward positive infinity.
+        /// Either signed zero steps to the smallest positive subnormal.
+        /// Positive infinity and every NaN retain their exact bit patterns.
+        #[inline]
+        pub fn next_up(self) -> Self {
+            self.adjacent(false)
+        }
+
+        /// Returns the next representable value toward negative infinity.
+        /// Either signed zero steps to the smallest negative subnormal.
+        /// Negative infinity and every NaN retain their exact bit patterns.
+        #[inline]
+        pub fn next_down(self) -> Self {
+            self.adjacent(true)
+        }
+
+        fn adjacent(self, toward_negative: bool) -> Self {
+            if self.is_nan() || self == Self::infinity(toward_negative) {
+                self
+            } else if self.0 << 1 == 0 {
+                Self(Self::zero(toward_negative).0 | 1)
+            } else if self.negative() == toward_negative {
+                Self(self.0 + 1)
+            } else {
+                Self(self.0 - 1)
+            }
+        }
+    };
+}
+
 impl Single {
+    adjacent_values!();
+
     /// Returns the sign bit, including for zero and NaN.
     #[inline]
     pub fn negative(self) -> bool {
@@ -55,6 +89,8 @@ impl Single {
 }
 
 impl Double {
+    adjacent_values!();
+
     /// Returns the sign bit, including for zero and NaN.
     #[inline]
     pub fn negative(self) -> bool {
