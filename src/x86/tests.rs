@@ -627,10 +627,12 @@ fn to_i16_is_the_narrowed_64_bit_conversion() {
                 Ok(v) if !wide.exceptions.contains(Exceptions::IE) => {
                     assert_eq!(narrow.value, v, "{value:?} {rounding:?}");
                     assert_eq!(narrow.exceptions, wide.exceptions, "{value:?} {rounding:?}");
+                    assert_eq!(narrow.rounded_up, wide.rounded_up, "{value:?} {rounding:?}");
                 }
                 _ => {
                     assert_eq!(narrow.value, i16::MIN, "{value:?} {rounding:?}");
                     assert_eq!(narrow.exceptions, Exceptions::IE, "{value:?} {rounding:?}");
+                    assert!(!narrow.rounded_up, "{value:?} {rounding:?}");
                 }
             }
         }
@@ -658,4 +660,56 @@ fn scale_by_a_zero_count_returns_the_operand_without_exceptions() {
         extended::scale(denormal, half),
         Computed::Unfinished(_)
     ));
+}
+
+// Expected values written out, so a defect in the 64-bit conversion cannot pass
+// through the narrowing oracle: 32767.5 rounds up to an overflow only when a
+// direction takes it past 32767.
+#[test]
+fn to_i16_boundaries_have_written_out_results() {
+    let half_up = Extended {
+        sign_exponent: 0x400D,
+        significand: 0xFFFF_8000_0000_0000,
+    };
+    let near = extended::to_i16(half_up, Rounding::Nearest);
+    assert_eq!(
+        (near.value, near.exceptions, near.rounded_up),
+        (i16::MIN, Exceptions::IE, false)
+    );
+    let down = extended::to_i16(half_up, Rounding::Down);
+    assert_eq!(
+        (down.value, down.exceptions, down.rounded_up),
+        (32767, Exceptions::PE, false)
+    );
+    let toward_zero = extended::to_i16(half_up, Rounding::TowardZero);
+    assert_eq!(toward_zero.value, 32767);
+    let minus_half = Extended {
+        sign_exponent: 0xC00E,
+        significand: 0x8000_8000_0000_0000,
+    };
+    // -32768.5 ties to the even -32768, which fits, and rounds down to -32769,
+    // which does not.
+    let tie = extended::to_i16(minus_half, Rounding::Nearest);
+    assert_eq!(
+        (tie.value, tie.exceptions, tie.rounded_up),
+        (i16::MIN, Exceptions::PE, false)
+    );
+    let below = extended::to_i16(minus_half, Rounding::Down);
+    assert_eq!(
+        (below.value, below.exceptions, below.rounded_up),
+        (i16::MIN, Exceptions::IE, false)
+    );
+    let exact = extended::to_i16(Extended::from_i64(-32768), Rounding::Nearest);
+    assert_eq!(
+        (exact.value, exact.exceptions, exact.rounded_up),
+        (i16::MIN, Exceptions::NONE, false)
+    );
+    for special in [
+        Extended::infinity(false),
+        Extended::infinity(true),
+        extended::DEFAULT_NAN,
+    ] {
+        let r = extended::to_i16(special, Rounding::Nearest);
+        assert_eq!((r.value, r.exceptions), (i16::MIN, Exceptions::IE));
+    }
 }

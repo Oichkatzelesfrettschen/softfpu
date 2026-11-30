@@ -572,8 +572,8 @@ pub enum Constant {
 #[inline]
 pub fn constant(which: Constant, rounding: Rounding) -> Extended {
     // The biased exponent, the truncated significand, and whether the nearest
-    // value is the larger neighbor. A zero last field marks an exact constant.
-    let (exponent, down, nearest_up): (u16, u64, Option<bool>) = match which {
+    // value is the larger neighbor. The exact constants return before this match.
+    let (exponent, down, nearest_up): (u16, u64, bool) = match which {
         Constant::One => {
             return Extended {
                 sign_exponent: 0x3FFF,
@@ -586,16 +586,16 @@ pub fn constant(which: Constant, rounding: Rounding) -> Extended {
                 significand: 0,
             };
         }
-        Constant::Log2Ten => (0x4000, 0xD49A_784B_CD1B_8AFE, Some(false)),
-        Constant::Log2E => (0x3FFF, 0xB8AA_3B29_5C17_F0BB, Some(true)),
-        Constant::Pi => (0x4000, 0xC90F_DAA2_2168_C234, Some(true)),
-        Constant::Log10Two => (0x3FFD, 0x9A20_9A84_FBCF_F798, Some(true)),
-        Constant::LnTwo => (0x3FFE, 0xB172_17F7_D1CF_79AB, Some(true)),
+        Constant::Log2Ten => (0x4000, 0xD49A_784B_CD1B_8AFE, false),
+        Constant::Log2E => (0x3FFF, 0xB8AA_3B29_5C17_F0BB, true),
+        Constant::Pi => (0x4000, 0xC90F_DAA2_2168_C234, true),
+        Constant::Log10Two => (0x3FFD, 0x9A20_9A84_FBCF_F798, true),
+        Constant::LnTwo => (0x3FFE, 0xB172_17F7_D1CF_79AB, true),
     };
     let up = match rounding {
         Rounding::Up => true,
         Rounding::Down | Rounding::TowardZero => false,
-        Rounding::Nearest => nearest_up == Some(true),
+        Rounding::Nearest => nearest_up,
     };
     Extended {
         sign_exponent: exponent,
