@@ -102,3 +102,20 @@ jobs:
         working-directory: tools/x87-diff
       - run: cargo run --release -- check 20000
         working-directory: tools/x87-diff
+
+  aarch64:
+    name: Test on aarch64 (no x87)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release
+      - run: cargo run --release
+        working-directory: tools/x87-diff
+        continue-on-error: true
+      - name: The harness reports that it needs x86-64
+        working-directory: tools/x87-diff
+        run: |
+          set +e
+          cargo run --release 2>/dev/null
+          test "$?" -eq 2

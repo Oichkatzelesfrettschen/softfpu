@@ -43,6 +43,27 @@ A deliberate fault in a kernel must fail the run. Changing the last bit of
 the π constant fails `fldpi`, swapping a quotient bit of FPREM fails the
 condition-code comparison, and adding a rounding bit to the FSCALE count fails
 the value comparison.
+## Comparing hosts
+
+Each configuration line ends with a `digest`: a hash of every hardware result
+(ST(0), ST(1), exception flags and condition codes) on the operands that
+configuration ran. The operands come from a fixed seed, so two hosts that run
+the same `cases` count and print the same digest returned the same bits. Run
+the same count everywhere to compare.
+
+Three cautions apply to the host that runs the harness:
+
+- Intel SDE answers CPUID as the emulated Intel part, but it passes x87 through
+  to the host silicon. Under `sde64 -skl` on an AMD machine the harness reports
+  `GenuineIntel` and returns the AMD results, so the vendor gate cannot be
+  tested that way. Run on real Intel hardware.
+- A static build links the build host's libc. A distribution that compiles its
+  libc for x86-64-v3 produces a binary that fails with an illegal instruction in
+  `_dl_aux_init` on a K8 or any pre-AVX core. Build against a baseline libc or
+  link dynamically on the target's own distribution.
+- A non-x86-64 build compiles and exits with status 2 and a message, so the
+  workspace builds wherever softfpu does.
+
 ## Timing
 
 `bench` times each native instruction in an unrolled `asm!` loop, subtracts a

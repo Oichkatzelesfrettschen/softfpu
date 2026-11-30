@@ -6,7 +6,7 @@ use softfpu::x86::{
     rounding_from_bits,
 };
 
-use crate::{C1, FLAGS, Rng, Runner, Tally, fmt, near, operand, reg};
+use crate::harness::{C1, FLAGS, Rng, Runner, Tally, fmt, near, operand, reg};
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -20,13 +20,13 @@ enum Kind {
 }
 
 const KINDS: [(&str, Kind, Runner); 7] = [
-    ("fadd", Kind::Add, crate::hw::fadd),
-    ("fsub", Kind::Sub, crate::hw::fsub),
-    ("fsubr", Kind::SubR, crate::hw::fsubr),
-    ("fmul", Kind::Mul, crate::hw::fmul),
-    ("fdiv", Kind::Div, crate::hw::fdiv),
-    ("fdivr", Kind::DivR, crate::hw::fdivr),
-    ("fsqrt", Kind::Sqrt, crate::hw::fsqrt),
+    ("fadd", Kind::Add, crate::harness::hw::fadd),
+    ("fsub", Kind::Sub, crate::harness::hw::fsub),
+    ("fsubr", Kind::SubR, crate::harness::hw::fsubr),
+    ("fmul", Kind::Mul, crate::harness::hw::fmul),
+    ("fdiv", Kind::Div, crate::harness::hw::fdiv),
+    ("fdivr", Kind::DivR, crate::harness::hw::fdivr),
+    ("fsqrt", Kind::Sqrt, crate::harness::hw::fsqrt),
 ];
 
 fn precision(pc: u16) -> Precision {
@@ -155,14 +155,14 @@ pub fn memory(cases: u64, examples: usize) -> bool {
             }
         }
     };
-    type Run = fn(u16, [u8; 10], [u8; 10], [u8; 10]) -> crate::hw::Hw;
+    type Run = fn(u16, [u8; 10], [u8; 10], [u8; 10]) -> crate::harness::hw::Hw;
     let stores: [(&str, Run, usize, bool); 6] = [
-        ("fist16", crate::hw::fist16, 2, false),
-        ("fist32", crate::hw::fist32, 4, false),
-        ("fist64", crate::hw::fist64, 8, false),
-        ("fisttp16", crate::hw::fisttp16, 2, true),
-        ("fisttp32", crate::hw::fisttp32, 4, true),
-        ("fisttp64", crate::hw::fisttp64, 8, true),
+        ("fist16", crate::harness::hw::fist16, 2, false),
+        ("fist32", crate::harness::hw::fist32, 4, false),
+        ("fist64", crate::harness::hw::fist64, 8, false),
+        ("fisttp16", crate::harness::hw::fisttp16, 2, true),
+        ("fisttp32", crate::harness::hw::fisttp32, 4, true),
+        ("fisttp64", crate::harness::hw::fisttp64, 8, true),
     ];
     for (name, run, width, truncate) in stores {
         let (mut bad, mut first, mut n) = (0u64, vec![], 0u64);
@@ -210,9 +210,9 @@ pub fn memory(cases: u64, examples: usize) -> bool {
         report(name, n, bad, &first);
     }
     let loads: [(&str, Run, usize); 3] = [
-        ("fild16", crate::hw::fild16, 2),
-        ("fild32", crate::hw::fild32, 4),
-        ("fild64", crate::hw::fild64, 8),
+        ("fild16", crate::harness::hw::fild16, 2),
+        ("fild32", crate::harness::hw::fild32, 4),
+        ("fild64", crate::harness::hw::fild64, 8),
     ];
     for (name, run, width) in loads {
         let (mut bad, mut first) = (0u64, vec![]);
@@ -235,8 +235,8 @@ pub fn memory(cases: u64, examples: usize) -> bool {
     }
     // FLD from binary32 and binary64, including NaNs, denormals and infinities.
     for (name, run, double) in [
-        ("fld32", crate::hw::fld32 as Run, false),
-        ("fld64", crate::hw::fld64, true),
+        ("fld32", crate::harness::hw::fld32 as Run, false),
+        ("fld64", crate::harness::hw::fld64, true),
     ] {
         let (mut bad, mut first) = (0u64, vec![]);
         for _ in 0..cases {
@@ -281,8 +281,8 @@ pub fn memory(cases: u64, examples: usize) -> bool {
     }
     // FST to binary32 and binary64, masked, under each rounding control.
     for (name, run, double) in [
-        ("fst32", crate::hw::fst32 as Run, false),
-        ("fst64", crate::hw::fst64, true),
+        ("fst32", crate::harness::hw::fst32 as Run, false),
+        ("fst64", crate::harness::hw::fst64, true),
     ] {
         let (mut bad, mut first, mut n) = (0u64, vec![], 0u64);
         for _ in 0..cases {
