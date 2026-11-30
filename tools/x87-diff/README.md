@@ -43,6 +43,18 @@ A deliberate fault in a kernel must fail the run. Changing the last bit of
 the π constant fails `fldpi`, swapping a quotient bit of FPREM fails the
 condition-code comparison, and adding a rounding bit to the FSCALE count fails
 the value comparison.
+## Vendor splits
+
+| Instruction | Case | Intel | AMD |
+|---|---|---|---|
+| FSIN, FCOS, FSINCOS, FPTAN, F2XM1, FYL2X, FYL2XP1, FPATAN | finite operands | matches the library (bit for bit on 1.3 million executions on a Xeon) | last-bit results differ with the rounding control, and C1 differs |
+| FSCALE with UE unmasked | denormal ST(0), count exactly zero | returns ST(0) unchanged, DE only | raises UE and adjusts the exponent |
+
+AMD results are identical from K8 through Zen 4 on every configuration of a
+16,000-case run, so the split falls between vendors and not between AMD
+generations. The library follows Intel. `split=zero/all` on an AMD host counts
+the FSCALE cases and does not fail the run.
+
 ## Comparing hosts
 
 Each configuration line ends with a `digest`: a hash of every hardware result

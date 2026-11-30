@@ -441,6 +441,8 @@ struct Tally {
     // Mismatches on a denormal FSCALE operand with a count that truncates to zero
     // while UE is unmasked, where Intel and AMD differ (see the README).
     split: u64,
+    // The part of `split` where the count is an exact zero.
+    split_zero: u64,
     // FNV-1a over every hardware result (ST(0), ST(1), status flags and condition
     // codes), so equal digests on two hosts mean equal bits on those operands.
     digest: u64,
@@ -513,6 +515,7 @@ fn check(cases: u64) -> bool {
                     if bad.iter().any(|&x| x) {
                         if split {
                             t.split += 1;
+                            t.split_zero += u64::from(b.is_zero());
                         } else {
                             t.special += u64::from(special);
                             t.value += u64::from(bad[0]);
@@ -539,8 +542,8 @@ fn check(cases: u64) -> bool {
             let label = format!("{}{}", op.name, if unmasked == 1 { "/un" } else { "" });
             let bad = t.value + t.flags + t.cc;
             println!(
-                "{class}{label:<10} cases={:<9} value={:<7} flags={:<7} cc={:<7} special={} split={} digest={:016x}",
-                t.cases, t.value, t.flags, t.cc, t.special, t.split, t.digest
+                "{class}{label:<10} cases={:<9} value={:<7} flags={:<7} cc={:<7} special={} split={}/{} digest={:016x}",
+                t.cases, t.value, t.flags, t.cc, t.special, t.split_zero, t.split, t.digest
             );
             for line in &t.first {
                 println!("    {line}");
@@ -553,8 +556,9 @@ fn check(cases: u64) -> bool {
             if t.special > 0 {
                 architectural_clean = false;
             }
-            // The FSCALE split is an open finding: report it and keep the run green.
-            if t.split > 0 && vendor == "GenuineIntel" {
+            // A zero FSCALE count with UE unmasked splits by vendor: Intel matches the
+            // library and AMD raises UE. Report it and keep the run green.
+            if t.split > 0 {
                 println!(
                     "    note: {} FSCALE cases differ from softfpu on this vendor",
                     t.split
