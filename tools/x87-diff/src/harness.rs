@@ -945,6 +945,7 @@ pub fn main() {
         Some("dump") => dump(),
         Some("bench") => bench::run(),
         Some("sweep") => bench::sweep(),
+        Some("cycles") => bench::cycles(args.get(2).map_or("base1", String::as_str)),
         _ => eprintln!("usage: x87-diff check [cases] | dump | bench"),
     }
 }
