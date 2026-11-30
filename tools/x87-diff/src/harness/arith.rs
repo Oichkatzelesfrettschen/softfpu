@@ -51,6 +51,18 @@ fn model(kind: Kind, a: Extended, b: Extended, rc: Rounding) -> Computed<Extende
 
 // Operand pairs at the underflow and overflow edges, with significands whose
 // product or quotient sits exactly on a rounding tie after denormalization.
+// Turns a denormal into the pseudo-denormal of the same significand.
+fn pseudo(x: Extended) -> Extended {
+    if x.exponent() == 0 && !x.is_zero() {
+        Extended {
+            significand: x.significand | 1 << 63,
+            ..x
+        }
+    } else {
+        x
+    }
+}
+
 fn edge_pair(r: &mut Rng) -> (Extended, Extended) {
     const SIGNIFICANDS: [u64; 6] = [
         1 << 63,
@@ -101,8 +113,18 @@ pub fn run(cases: u64, examples: usize) -> bool {
                 } else {
                     operand(&mut r, 0x7FFE)
                 };
-                (a, b)
+                match r.below(12) {
+                    0 => (a, a),
+                    1 => (a, extended::negate(a)),
+                    2 => (pseudo(a), b),
+                    3 => (a, pseudo(b)),
+                    _ => (a, b),
+                }
             };
+            // A pseudo-denormal reaches the library as the denormal of exponent field
+            // one, which is what its caller supplies.
+            let (hw_a, hw_b) = (a, b);
+            let (a, b) = (crate::harness::normalized(a), crate::harness::normalized(b));
             for (pi, pc) in [0u16, 2, 3].into_iter().enumerate() {
                 for bits in 0..4u8 {
                     let rc = rounding_from_bits(bits);
@@ -111,12 +133,12 @@ pub fn run(cases: u64, examples: usize) -> bool {
                         if unmasked {
                             cw &= !0x18;
                         }
-                        let h = run(cw, a.to_bytes(), b.to_bytes(), [0; 10]);
+                        let h = run(cw, hw_a.to_bytes(), hw_b.to_bytes(), [0; 10]);
                         let (v, f, up) = match model(kind, a, b, rc) {
                             Computed::Finished(v, f) => (v, f.0, false),
                             Computed::Unfinished(u) => {
                                 let m = extended::round(u, rc, precision(pc));
-                                let x = if unmasked && (m.exceptions.0 & 0x08 != 0 || m.tiny) {
+                                let x = if unmasked {
                                     extended::round_unmasked(u, rc, precision(pc))
                                 } else {
                                     m
@@ -136,6 +158,7 @@ pub fn run(cases: u64, examples: usize) -> bool {
                         // The caller reports DE: a denormal or pseudo-denormal source operand
                         // sets it unless the operation is invalid.
                         let denormal = |x: Extended| x.exponent() == 0 && !x.is_zero();
+                        let (a, b) = (hw_a, hw_b);
                         let binary = !matches!(kind, Kind::Sqrt);
                         let nan = a.is_nan() || (binary && b.is_nan());
                         let source = !nan && (denormal(a) || (binary && denormal(b)));
@@ -342,11 +365,41 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                 }
                 _ => v,
             };
+            // One case in six keeps only the sign and exponent: a zero, an infinity or a
+            // power of two.
+            let v = if r.below(6) == 0 {
+                v & if double {
+                    0xFFF0_0000_0000_0000
+                } else {
+                    0xFF80_0000
+                }
+            } else {
+                v
+            };
             let mut m = [0u8; 10];
             m[..8].copy_from_slice(&v.to_le_bytes());
             let h = run(0x037F, [0; 10], [0; 10], m);
             crate::harness::fold(&mut dig, &h.st[0]);
             crate::harness::fold(&mut dig, &h.sw.to_le_bytes());
+            // The caller reports DE for a denormal source.
+            let fraction_mask = if double {
+                (1u64 << 52) - 1
+            } else {
+                (1u64 << 23) - 1
+            };
+            let exponent_mask = if double {
+                0x7FFu64 << 52
+            } else {
+                0xFFu64 << 23
+            };
+            let denormal = v & exponent_mask == 0 && v & fraction_mask != 0;
+            if (h.sw & 2 != 0) != denormal {
+                bad += 1;
+                first.push(format!(
+                    "DE {v:016x} hw sw={:04x} expected DE={denormal}",
+                    h.sw
+                ));
+            }
             let (want, f) = if double {
                 extended::from_double(Double(v))
             } else {

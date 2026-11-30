@@ -75,7 +75,7 @@ fn operand(r: &mut Rng, max_exponent: u16) -> Extended {
                 ext(sign, 0x7FFF, 0x8000_0000_0000_0000 | payload.max(1))
             };
         }
-        3 => return ext(sign, 0, bits & 0x7FFF_FFFF_FFFF_FFFF | 1),
+        3 => return ext(sign, 0, ((bits >> 1) >> r.below(63)).max(1)),
         4 => 1,
         5 => max_exponent,
         6 => 0x3FFF - r.below(8) as u16,
@@ -117,7 +117,7 @@ fn settle(c: Computed<Extended>, rc: Rounding, unmasked: bool) -> (Extended, u8,
         Computed::Unfinished(u) => {
             let m = extended::round(u, rc, Precision::Extended);
             // An unmasked UE answers every tiny result, exact or not.
-            let r = if unmasked && (m.exceptions.0 & 0x08 != 0 || m.tiny) {
+            let r = if unmasked {
                 extended::round_unmasked(u, rc, Precision::Extended)
             } else {
                 m
@@ -132,7 +132,7 @@ fn settle_t(c: Computed<Extended>, rc: Rounding, unmasked: bool) -> (Extended, u
         Computed::Finished(v, f) => (v, f.0, false),
         Computed::Unfinished(u) => {
             let m = transcendental::round(u, rc);
-            let r = if unmasked && (m.exceptions.0 & 0x08 != 0 || m.tiny) {
+            let r = if unmasked {
                 transcendental::round_unmasked(u, rc)
             } else {
                 m
@@ -584,6 +584,11 @@ fn check(cases: u64) -> bool {
             }
             // A zero FSCALE count with UE unmasked splits by vendor: Intel matches the
             // library and AMD raises UE. Report it and keep the run green.
+            // On Intel the library and the hardware agree on a zero count, so a split
+            // there is a regression.
+            if t.split > 0 && vendor == "GenuineIntel" {
+                architectural_clean = false;
+            }
             if t.split > 0 {
                 println!(
                     "    note: {} FSCALE cases differ from softfpu on this vendor",
@@ -629,7 +634,10 @@ fn bcd(cases: u64, clean: &mut bool) {
             let s = extended::to_bcd(a, rc);
             n += 1;
             // FBSTP stores the 10 bytes and sets IE or PE.
-            if h.mem != s.value || h.sw & FLAGS != u16::from(s.exceptions.0) & FLAGS {
+            if h.mem != s.value
+                || h.sw & FLAGS != u16::from(s.exceptions.0) & FLAGS
+                || h.sw & C1 != if s.rounded_up { C1 } else { 0 }
+            {
                 st_bad += 1;
                 if first.len() < 3 {
                     first.push(format!(
@@ -643,7 +651,7 @@ fn bcd(cases: u64, clean: &mut bool) {
                 }
             }
             let h = hw::fbld(cw, [0; 10], [0; 10], digits);
-            if reg(h.st[0]) != extended::from_bcd(digits) {
+            if reg(h.st[0]) != extended::from_bcd(digits) || h.sw & (FLAGS | C1) != 0 {
                 ld_bad += 1;
                 if first.len() < 6 {
                     first.push(format!(
@@ -690,7 +698,9 @@ fn classes(cases: u64) -> bool {
         }
         let h = hw::fxam(0x037F, a.to_bytes(), [0; 10], [0; 10]);
         let codes = (h.sw >> 14 & 1) << 2 | (h.sw >> 10 & 1) << 1 | h.sw >> 8 & 1;
-        if codes != u16::from(extended::classify(a).codes()) || (h.sw >> 9 & 1 == 1) != a.negative()
+        if codes != u16::from(extended::classify(a).codes())
+            || (h.sw >> 9 & 1 == 1) != a.negative()
+            || h.sw & 0xFF != 0
         {
             bad[0] += 1;
             note(format!(
@@ -768,7 +778,10 @@ fn classes(cases: u64) -> bool {
                 [0; 10],
             );
             let s = extended::round_to_integral(normalized(a), rc);
-            if reg(h.st[0]) != s.value || h.sw & FLAGS != u16::from(s.exceptions.0) & FLAGS {
+            if reg(h.st[0]) != s.value
+                || h.sw & FLAGS != u16::from(s.exceptions.0) & FLAGS
+                || h.sw & C1 != if s.rounded_up { C1 } else { 0 }
+            {
                 bad[6] += 1;
                 note(format!(
                     "frndint a={} rc={bits} hw={} sw={:04x} soft={} {:02x}",
