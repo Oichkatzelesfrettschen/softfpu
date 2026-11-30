@@ -102,6 +102,8 @@ jobs:
         working-directory: tools/x87-diff
       - run: cargo run --release -- check 20000
         working-directory: tools/x87-diff
+        env:
+          X87_DIFF_EXAMPLES: 12
 
   aarch64:
     name: Test on aarch64 (no x87)
