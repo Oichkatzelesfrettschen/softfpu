@@ -13,6 +13,7 @@
 mod arith;
 mod bench;
 mod hw;
+mod kernel;
 
 use hw::Hw;
 use softfpu::x86::extended::Reduction;
@@ -945,6 +946,11 @@ pub fn main() {
         Some("dump") => dump(),
         Some("bench") => bench::run(),
         Some("sweep") => bench::sweep(),
+        Some("kernel") => {
+            if !kernel::run() {
+                std::process::exit(1);
+            }
+        }
         Some("cycles") => bench::cycles(args.get(2).map_or("base1", String::as_str)),
         _ => eprintln!("usage: x87-diff check [cases] | dump | bench"),
     }
