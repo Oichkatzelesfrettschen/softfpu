@@ -52,27 +52,24 @@ significand for rounding to odd. On a target that returns two words in
 registers, the cold and inline paths share a result without a store. On `wasm32`
 the two words return through memory.
 
-### Inlining attributes
+### Inlining
 
-Choose inlining attributes from compiler reports for a caller in another crate.
-In the measured builds, LLVM reported thresholds of 250 for ordinary calls, 325
-for callees marked `#[inline]`, and 45 for calls inside a `#[cold]` function.
+Public operations such as `Single::next_up` carry `#[inline]` so downstream
+crates can inline them without link-time optimization. The same applies to
+format-specific helpers called by generic arithmetic. In the measured builds,
+the generic `math` wrappers inlined without an attribute. `Computed::settle`
+keeps the hint because small changes can affect whether the compiler inlines it.
 
-- Mark public non-generic operations `#[inline]` so downstream callers can
-  inline them without LTO. Apply the same attribute to internal helpers that
-  public generic methods need to inline across crates. Keep `#[inline]` on
-  borderline calls such as `Computed::settle`, where a small change can reverse
-  the compiler's decision.
-- Move rare cases into functions marked `#[cold]` and `#[inline(never)]` so
-  callers can still inline the common path. Force arithmetic helpers into the
-  cold function when a separate call would return an intermediate through memory
-  on `wasm32`.
-- When the compiler still declines a common-path call on cost with `#[inline]`,
-  use `#[inline(always)]` unless timing shows a loss elsewhere. The generic add
-  driver and the finite-to-integer conversion use this attribute.
+The generic addition routine and the finite-to-integer conversion use
+`#[inline(always)]` on the common path. Rare cases run in separate functions
+marked `#[cold]` and `#[inline(never)]`. Some arithmetic helpers inline into
+those functions to avoid returning intermediates through memory on `wasm32`. On
+return, the caller inlines `Return::into_computed` to unpack the two words.
 
-Reduced-precision x87 rounding stays out of line. Inlining its rounding step
-improved `wasm32` timing but slowed native binary32 and binary64 addition.
+The general x87 rounding routine stays out of line. It handles reduced precision
+and exponents near the limits of the extended format. Inlining the rounding step
+improved reduced-precision timing on `wasm32` but slowed native binary32 and
+binary64 addition.
 
 ### Data-dependent choices
 
