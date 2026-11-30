@@ -49,6 +49,40 @@ fn model(kind: Kind, a: Extended, b: Extended, rc: Rounding) -> Computed<Extende
     }
 }
 
+// Operand pairs at the underflow and overflow edges, with significands whose
+// product or quotient sits exactly on a rounding tie after denormalization.
+fn edge_pair(r: &mut Rng) -> (Extended, Extended) {
+    const SIGNIFICANDS: [u64; 6] = [
+        1 << 63,
+        1 << 63 | 1,
+        !0,
+        !0 - 1,
+        0xC000_0000_0000_0000,
+        1 << 63 | 1 << 11,
+    ];
+    let pick = |r: &mut Rng, exponents: &[u16]| Extended {
+        sign_exponent: (r.next() as u16 & 0x8000)
+            | exponents[r.below(exponents.len() as u64) as usize],
+        significand: SIGNIFICANDS[r.below(6) as usize],
+    };
+    match r.below(3) {
+        // A near-minimum value scaled by one half or a power of two below one.
+        0 => (
+            pick(r, &[0x0001, 0x0002, 0x0000]),
+            pick(r, &[0x3FFE, 0x3FFD, 0x3FFC]),
+        ),
+        // A near-maximum value scaled by two or a power of two above one.
+        1 => (
+            pick(r, &[0x7FFE, 0x7FFD]),
+            pick(r, &[0x4000, 0x4001, 0x3FFF]),
+        ),
+        _ => (
+            pick(r, &[0x0001, 0x7FFE, 0x3FFF]),
+            pick(r, &[0x0001, 0x7FFE, 0x3FFF]),
+        ),
+    }
+}
+
 // FADD, FSUB, FSUBR, FMUL, FDIV, FDIVR and FSQRT at precision control 24, 53
 // and 64 bits, with every exception masked and with OE and UE unmasked.
 pub fn run(cases: u64, examples: usize) -> bool {
@@ -58,11 +92,16 @@ pub fn run(cases: u64, examples: usize) -> bool {
         let mut tally: Vec<Tally> = (0..6).map(|_| Tally::default()).collect();
         let mut r = Rng(0xA21F_0000_5EED_0001 ^ name.len() as u64);
         for _ in 0..cases {
-            let a = operand(&mut r, 0x7FFE);
-            let b = if r.below(3) == 0 {
-                near(&mut r, a)
+            let (a, b) = if r.below(5) == 0 {
+                edge_pair(&mut r)
             } else {
-                operand(&mut r, 0x7FFE)
+                let a = operand(&mut r, 0x7FFE);
+                let b = if r.below(3) == 0 {
+                    near(&mut r, a)
+                } else {
+                    operand(&mut r, 0x7FFE)
+                };
+                (a, b)
             };
             for (pi, pc) in [0u16, 2, 3].into_iter().enumerate() {
                 for bits in 0..4u8 {
@@ -92,6 +131,25 @@ pub fn run(cases: u64, examples: usize) -> bool {
                         ];
                         let t = &mut tally[pi * 2 + usize::from(unmasked)];
                         t.cases += 1;
+                        crate::harness::fold(&mut t.digest, &h.st[0]);
+                        crate::harness::fold(&mut t.digest, &h.sw.to_le_bytes());
+                        // The caller reports DE: a denormal or pseudo-denormal source operand
+                        // sets it unless the operation is invalid.
+                        let denormal = |x: Extended| x.exponent() == 0 && !x.is_zero();
+                        let binary = !matches!(kind, Kind::Sqrt);
+                        let nan = a.is_nan() || (binary && b.is_nan());
+                        let source = !nan && (denormal(a) || (binary && denormal(b)));
+                        // IE and ZE take precedence over DE.
+                        let expected_de = source && f & 5 == 0;
+                        if (h.sw & 2 != 0) != expected_de {
+                            t.de += 1;
+                            if t.first.len() < examples {
+                                t.first.push(format!(
+                                    "DE a={} b={} pc={pc} rc={bits} hw sw={:04x} expected DE={expected_de}",
+                                    fmt(a), fmt(b), h.sw
+                                ));
+                            }
+                        }
                         if bad.iter().any(|&x| x) {
                             t.value += u64::from(bad[0]);
                             t.flags += u64::from(bad[1]);
@@ -114,13 +172,13 @@ pub fn run(cases: u64, examples: usize) -> bool {
                 if i % 2 == 1 { "/un" } else { "" }
             );
             println!(
-                "arch    {label:<16} cases={:<9} value={:<7} flags={:<7} c1={:<7}",
-                t.cases, t.value, t.flags, t.cc
+                "arch    {label:<16} cases={:<9} value={:<7} flags={:<7} c1={:<7} de={:<5} digest={:016x}",
+                t.cases, t.value, t.flags, t.cc, t.de, t.digest
             );
             for line in &t.first {
                 println!("    {line}");
             }
-            clean &= t.value + t.flags + t.cc == 0;
+            clean &= t.value + t.flags + t.cc + t.de == 0;
         }
     }
     clean
@@ -134,8 +192,8 @@ fn le(bytes: &[u8], width: usize) -> Vec<u8> {
 pub fn memory(cases: u64, examples: usize) -> bool {
     let mut clean = true;
     let mut r = Rng(0x3E30_0000_5EED_0002);
-    let mut report = |name: &str, cases: u64, bad: u64, first: &[String]| {
-        println!("arch    {name:<9} cases={cases:<9} mismatches={bad}");
+    let mut report = |name: &str, cases: u64, bad: u64, first: &[String], digest: u64| {
+        println!("arch    {name:<9} cases={cases:<9} mismatches={bad:<5} digest={digest:016x}");
         for l in first.iter().take(examples) {
             println!("    {l}");
         }
@@ -144,8 +202,20 @@ pub fn memory(cases: u64, examples: usize) -> bool {
     // An operand that lands around the edges of each integer width.
     let edge = |r: &mut Rng| -> Extended {
         let bits = [14u16, 15, 16, 30, 31, 32, 62, 63, 64];
-        match r.below(3) {
+        let negative = u16::from(r.next() & 1 == 1) << 15;
+        match r.below(4) {
             0 => operand(r, 0x7FFE),
+            // Exact boundaries: 2^n, 2^n - 1, 2^n - 0.5 and 2^n + 0.5 for each width.
+            1 => {
+                let n = [15u16, 31, 63][r.below(3) as usize];
+                let (e, s) = match r.below(4) {
+                    0 => (n, 1u64 << 63),
+                    1 => (n - 1, !0u64 << (64 - n)),
+                    2 => (n - 1, !0u64 << (63 - n)),
+                    _ => (n, 1u64 << 63 | 1 << (62 - n)),
+                };
+                Extended { sign_exponent: negative | (0x3FFF + e), significand: s }
+            }
             _ => {
                 let e = 0x3FFF + bits[r.below(9) as usize] - r.below(2) as u16;
                 Extended {
@@ -166,6 +236,7 @@ pub fn memory(cases: u64, examples: usize) -> bool {
     ];
     for (name, run, width, truncate) in stores {
         let (mut bad, mut first, mut n) = (0u64, vec![], 0u64);
+        let mut dig = crate::harness::FNV_BASIS;
         for _ in 0..cases {
             let a = edge(&mut r);
             for bits in 0..4u8 {
@@ -180,22 +251,28 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                     [0; 10],
                     [0; 10],
                 );
-                let (bytes, flags) = match width {
+                let (bytes, flags, up) = match width {
                     2 => {
                         let s = extended::to_i16(a, rc);
-                        (s.value.to_le_bytes().to_vec(), s.exceptions)
+                        (s.value.to_le_bytes().to_vec(), s.exceptions, s.rounded_up)
                     }
                     4 => {
                         let s = extended::to_i32(a, rc);
-                        (s.value.to_le_bytes().to_vec(), s.exceptions)
+                        (s.value.to_le_bytes().to_vec(), s.exceptions, s.rounded_up)
                     }
                     _ => {
                         let s = extended::to_i64(a, rc);
-                        (s.value.to_le_bytes().to_vec(), s.exceptions)
+                        (s.value.to_le_bytes().to_vec(), s.exceptions, s.rounded_up)
                     }
                 };
+                crate::harness::fold(&mut dig, &h.mem);
+                crate::harness::fold(&mut dig, &h.st[0]);
+                crate::harness::fold(&mut dig, &h.sw.to_le_bytes());
                 n += 1;
-                if le(&h.mem, width) != bytes || h.sw & FLAGS != u16::from(flags.0) & FLAGS {
+                if le(&h.mem, width) != bytes
+                    || h.sw & FLAGS != u16::from(flags.0) & FLAGS
+                    || h.sw & C1 != if up { C1 } else { 0 }
+                {
                     bad += 1;
                     first.push(format!(
                         "a={} rc={bits} hw={:02x?} sw={:04x} | soft={bytes:02x?} flags={:02x}",
@@ -207,7 +284,7 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                 }
             }
         }
-        report(name, n, bad, &first);
+        report(name, n, bad, &first, dig);
     }
     let loads: [(&str, Run, usize); 3] = [
         ("fild16", crate::harness::hw::fild16, 2),
@@ -216,6 +293,7 @@ pub fn memory(cases: u64, examples: usize) -> bool {
     ];
     for (name, run, width) in loads {
         let (mut bad, mut first) = (0u64, vec![]);
+        let mut dig = crate::harness::FNV_BASIS;
         for _ in 0..cases {
             let v = r.next();
             let mut m = [0u8; 10];
@@ -226,12 +304,14 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                 _ => v as i64,
             };
             let h = run(0x037F, [0; 10], [0; 10], m);
+            crate::harness::fold(&mut dig, &h.st[0]);
+            crate::harness::fold(&mut dig, &h.sw.to_le_bytes());
             if reg(h.st[0]) != Extended::from_i64(signed) || h.sw & FLAGS != 0 {
                 bad += 1;
                 first.push(format!("{signed} hw={} sw={:04x}", fmt(reg(h.st[0])), h.sw));
             }
         }
-        report(name, cases, bad, &first);
+        report(name, cases, bad, &first, dig);
     }
     // FLD from binary32 and binary64, including NaNs, denormals and infinities.
     for (name, run, double) in [
@@ -239,6 +319,7 @@ pub fn memory(cases: u64, examples: usize) -> bool {
         ("fld64", crate::harness::hw::fld64, true),
     ] {
         let (mut bad, mut first) = (0u64, vec![]);
+        let mut dig = crate::harness::FNV_BASIS;
         for _ in 0..cases {
             let v = r.next();
             let v = match r.below(4) {
@@ -246,7 +327,7 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                     v & if double {
                         0x800F_FFFF_FFFF_FFFF
                     } else {
-                        0x800F_FFFF
+                        0x807F_FFFF
                     }
                 }
                 1 => {
@@ -261,6 +342,8 @@ pub fn memory(cases: u64, examples: usize) -> bool {
             let mut m = [0u8; 10];
             m[..8].copy_from_slice(&v.to_le_bytes());
             let h = run(0x037F, [0; 10], [0; 10], m);
+            crate::harness::fold(&mut dig, &h.st[0]);
+            crate::harness::fold(&mut dig, &h.sw.to_le_bytes());
             let (want, f) = if double {
                 extended::from_double(Double(v))
             } else {
@@ -277,7 +360,7 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                 ));
             }
         }
-        report(name, cases, bad, &first);
+        report(name, cases, bad, &first, dig);
     }
     // FST to binary32 and binary64, masked, under each rounding control.
     for (name, run, double) in [
@@ -285,12 +368,13 @@ pub fn memory(cases: u64, examples: usize) -> bool {
         ("fst64", crate::harness::hw::fst64, true),
     ] {
         let (mut bad, mut first, mut n) = (0u64, vec![], 0u64);
+        let mut dig = crate::harness::FNV_BASIS;
         for _ in 0..cases {
             let a = match r.below(3) {
                 0 => operand(&mut r, 0x7FFE),
                 _ => {
                     let centre = if double { 0x3FFF - 1022 } else { 0x3FFF - 126 };
-                    let e = (centre + r.below(60) as i32 - 30) as u16;
+                    let e = (centre + r.below(110) as i32 - 55) as u16;
                     let e = if r.below(2) == 0 {
                         e
                     } else {
@@ -310,32 +394,40 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                     [0; 10],
                     [0; 10],
                 );
-                let (got, f): (Vec<u8>, Exceptions) = if double {
+                let (got, f, up): (Vec<u8>, Exceptions, bool) = if double {
                     match extended::to_double(a) {
-                        Computed::Finished(v, f) => (v.0.to_le_bytes().to_vec(), f),
+                        Computed::Finished(v, f) => (v.0.to_le_bytes().to_vec(), f, false),
                         Computed::Unfinished(u) => {
                             let x = u.round(rc, Tininess::AfterRounding);
                             (
                                 x.value.0.to_le_bytes().to_vec(),
                                 Exceptions::from(x.exceptions),
+                                x.rounded_up,
                             )
                         }
                     }
                 } else {
                     match extended::to_single(a) {
-                        Computed::Finished(v, f) => (v.0.to_le_bytes().to_vec(), f),
+                        Computed::Finished(v, f) => (v.0.to_le_bytes().to_vec(), f, false),
                         Computed::Unfinished(u) => {
                             let x = u.round(rc, Tininess::AfterRounding);
                             (
                                 x.value.0.to_le_bytes().to_vec(),
                                 Exceptions::from(x.exceptions),
+                                x.rounded_up,
                             )
                         }
                     }
                 };
                 let width = got.len();
+                crate::harness::fold(&mut dig, &h.mem);
+                crate::harness::fold(&mut dig, &h.st[0]);
+                crate::harness::fold(&mut dig, &h.sw.to_le_bytes());
                 n += 1;
-                if le(&h.mem, width) != got || h.sw & FLAGS != u16::from(f.0) & FLAGS {
+                if le(&h.mem, width) != got
+                    || h.sw & FLAGS != u16::from(f.0) & FLAGS
+                    || h.sw & C1 != if up { C1 } else { 0 }
+                {
                     bad += 1;
                     first.push(format!(
                         "a={} rc={bits} hw={:02x?} sw={:04x} | soft={got:02x?} flags={:02x}",
@@ -347,11 +439,12 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                 }
             }
         }
-        report(name, n, bad, &first);
+        report(name, n, bad, &first, dig);
     }
     // FCOMI and FUCOMI report through EFLAGS.
     for (name, signalling) in [("fcomi", true), ("fucomi", false)] {
         let (mut bad, mut first) = (0u64, vec![]);
+        let mut dig = crate::harness::FNV_BASIS;
         for _ in 0..cases {
             let a = operand(&mut r, 0x7FFE);
             let b = if r.below(8) == 0 {
@@ -359,7 +452,9 @@ pub fn memory(cases: u64, examples: usize) -> bool {
             } else {
                 operand(&mut r, 0x7FFE)
             };
-            let (cf, zf, pf, sw) = comi(signalling, a, b);
+            let ([cf, zf, pf, of, sf], sw) = comi(signalling, a, b);
+            crate::harness::fold(&mut dig, &[cf, zf, pf, of, sf]);
+            crate::harness::fold(&mut dig, &sw.to_le_bytes());
             let (rel, f) = extended::compare(a, b, signalling);
             let want = match rel {
                 softfpu::Relation::Greater => (0, 0, 0),
@@ -367,7 +462,11 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                 softfpu::Relation::Equal => (0, 1, 0),
                 softfpu::Relation::Unordered => (1, 1, 1),
             };
-            if (cf, zf, pf) != want || sw & FLAGS != u16::from(f.0) & FLAGS {
+            if (cf, zf, pf) != want
+                || (of, sf) != (0, 0)
+                || sw & C1 != 0
+                || sw & FLAGS != u16::from(f.0) & FLAGS
+            {
                 bad += 1;
                 first.push(format!(
                     "a={} b={} hw cf,zf,pf={cf}{zf}{pf} sw={sw:04x} | soft={rel:?} flags={:02x}",
@@ -377,16 +476,18 @@ pub fn memory(cases: u64, examples: usize) -> bool {
                 ));
             }
         }
-        report(name, cases, bad, &first);
+        report(name, cases, bad, &first, dig);
     }
     clean
 }
 
-// Runs FCOMI or FUCOMI on a and b and returns CF, ZF, PF and the status word.
-fn comi(signalling: bool, a: Extended, b: Extended) -> (u8, u8, u8, u16) {
+// Runs FCOMI or FUCOMI on a and b after setting OF and SF, and returns CF, ZF,
+// PF, OF, SF and the status word. The instruction clears OF, SF and AF.
+fn comi(signalling: bool, a: Extended, b: Extended) -> ([u8; 5], u16) {
     use core::arch::asm;
     let (a, b, cw) = (a.to_bytes(), b.to_bytes(), 0x037Fu16);
-    let (mut save, mut cf, mut zf, mut pf) = ([0u8; 108], 0u8, 0u8, 0u8);
+    let mut save = [0u8; 108];
+    let (mut cf, mut zf, mut pf, mut of, mut sf) = (0u8, 0u8, 0u8, 0u8, 0u8);
     // SAFETY: each pointer names a live buffer of the size the instruction uses.
     unsafe {
         macro_rules! go {
@@ -396,10 +497,14 @@ fn comi(signalling: bool, a: Extended, b: Extended) -> (u8, u8, u8, u16) {
                     "fldcw word ptr [{cw}]",
                     "fld tbyte ptr [{b}]",
                     "fld tbyte ptr [{a}]",
+                    "mov eax, 0x7fffffff",
+                    "add eax, 1",
                     $ins,
                     "setb {cf}",
                     "sete {zf}",
                     "setp {pf}",
+                    "seto {of}",
+                    "sets {sf}",
                     "fnsave [{s}]",
                     cw = in(reg) &cw,
                     a = in(reg) &a,
@@ -408,6 +513,9 @@ fn comi(signalling: bool, a: Extended, b: Extended) -> (u8, u8, u8, u16) {
                     cf = out(reg_byte) cf,
                     zf = out(reg_byte) zf,
                     pf = out(reg_byte) pf,
+                    of = out(reg_byte) of,
+                    sf = out(reg_byte) sf,
+                    out("eax") _,
                     out("st(0)") _, out("st(1)") _, out("st(2)") _, out("st(3)") _,
                     out("st(4)") _, out("st(5)") _, out("st(6)") _, out("st(7)") _,
                     options(nostack),
@@ -420,5 +528,5 @@ fn comi(signalling: bool, a: Extended, b: Extended) -> (u8, u8, u8, u16) {
             go!("fucomi st, st(1)");
         }
     }
-    (cf, zf, pf, u16::from_le_bytes([save[4], save[5]]))
+    ([cf, zf, pf, of, sf], u16::from_le_bytes([save[4], save[5]]))
 }

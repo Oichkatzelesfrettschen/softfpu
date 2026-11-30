@@ -432,7 +432,32 @@ fn reg(b: [u8; 10]) -> Extended {
     Extended::from_bytes(b)
 }
 
-#[derive(Default)]
+impl Default for Tally {
+    fn default() -> Tally {
+        Tally {
+            cases: 0,
+            special: 0,
+            split: 0,
+            split_zero: 0,
+            value: 0,
+            flags: 0,
+            cc: 0,
+            first: vec![],
+            digest: FNV_BASIS,
+            de: 0,
+        }
+    }
+}
+
+const FNV_BASIS: u64 = 0xCBF2_9CE4_8422_3325;
+
+// Folds bytes into a running FNV-1a hash.
+fn fold(hash: &mut u64, bytes: &[u8]) {
+    for &byte in bytes {
+        *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
+    }
+}
+
 struct Tally {
     cases: u64,
     // Mismatches on a zero, infinity, NaN or out-of-range operand, which every
@@ -446,6 +471,8 @@ struct Tally {
     // FNV-1a over every hardware result (ST(0), ST(1), status flags and condition
     // codes), so equal digests on two hosts mean equal bits on those operands.
     digest: u64,
+    // Mismatches in the caller's denormal-operand rule (DE), counted apart.
+    de: u64,
     value: u64,
     flags: u64,
     cc: u64,
@@ -493,13 +520,12 @@ fn check(cases: u64) -> bool {
                     bad[2] = h.sw & e.cc_mask != e.cc;
                     let t = &mut tally[usize::from(unmasked)];
                     t.cases += 1;
-                    for byte in h.st[0]
-                        .iter()
-                        .chain(&h.st[1])
-                        .chain(&(h.sw & (FLAGS | C0 | C1 | C2 | C3)).to_le_bytes())
-                    {
-                        t.digest = (t.digest ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01B3);
-                    }
+                    fold(&mut t.digest, &h.st[0]);
+                    fold(&mut t.digest, &h.st[1]);
+                    fold(
+                        &mut t.digest,
+                        &(h.sw & (0x3F | C0 | C1 | C2 | C3)).to_le_bytes(),
+                    );
                     let special = |x: Extended| x.is_nan() || x.is_infinity() || x.is_zero();
                     // The hardware reports an out-of-range trigonometric argument in C2,
                     // and FYL2X rejects a negative argument, on every vendor.
@@ -701,10 +727,11 @@ fn classes(cases: u64) -> bool {
         let b = if b.exponent_ok() { b } else { a };
         for (k, run, signalling) in [(3usize, hw::fcom as Runner, true), (4, hw::fucom, false)] {
             let h = (run)(0x037F, a.to_bytes(), b.to_bytes(), [0; 10]);
-            let (rel, f) = extended::compare(a, b, signalling);
+            let (rel, f) = extended::compare(normalized(a), normalized(b), signalling);
             let codes = (h.sw >> 14 & 1) << 2 | (h.sw >> 10 & 1) << 1 | h.sw >> 8 & 1;
             if codes != u16::from(extended::relation_codes(rel))
                 || h.sw & FLAGS != u16::from(f.0) & FLAGS
+                || h.sw & C1 != 0
             {
                 bad[k] += 1;
                 note(format!(
@@ -718,10 +745,11 @@ fn classes(cases: u64) -> bool {
             }
         }
         let h = hw::ftst(0x037F, a.to_bytes(), [0; 10], [0; 10]);
-        let (rel, f) = extended::compare(a, Extended::from_i64(0), true);
+        let (rel, f) = extended::compare(normalized(a), Extended::from_i64(0), true);
         let codes = (h.sw >> 14 & 1) << 2 | (h.sw >> 10 & 1) << 1 | h.sw >> 8 & 1;
         if codes != u16::from(extended::relation_codes(rel))
             || h.sw & FLAGS != u16::from(f.0) & FLAGS
+            || h.sw & C1 != 0
         {
             bad[5] += 1;
             note(format!(
@@ -739,7 +767,7 @@ fn classes(cases: u64) -> bool {
                 [0; 10],
                 [0; 10],
             );
-            let s = extended::round_to_integral(a, rc);
+            let s = extended::round_to_integral(normalized(a), rc);
             if reg(h.st[0]) != s.value || h.sw & FLAGS != u16::from(s.exceptions.0) & FLAGS {
                 bad[6] += 1;
                 note(format!(
@@ -785,6 +813,20 @@ fn classes(cases: u64) -> bool {
     clean
 }
 
+// A pseudo-denormal has exponent field zero and the integer bit set. The
+// instruction treats it as the denormal of exponent field one, which is the
+// normalization the library asks its caller to apply.
+pub(crate) fn normalized(x: Extended) -> Extended {
+    if x.sign_exponent & 0x7FFF == 0 && x.significand >> 63 != 0 {
+        Extended {
+            sign_exponent: x.sign_exponent | 1,
+            ..x
+        }
+    } else {
+        x
+    }
+}
+
 trait Canonical {
     fn exponent_ok(&self) -> bool;
 }
@@ -793,7 +835,6 @@ impl Canonical for Extended {
     fn exponent_ok(&self) -> bool {
         use softfpu::x86::extended::{Class, classify};
         !matches!(classify(*self), Class::Unsupported)
-            && !(self.sign_exponent & 0x7FFF == 0 && self.significand >> 63 != 0)
     }
 }
 
