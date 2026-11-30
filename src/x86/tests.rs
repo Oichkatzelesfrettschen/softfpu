@@ -636,3 +636,26 @@ fn to_i16_is_the_narrowed_64_bit_conversion() {
         }
     }
 }
+
+// Read from an Intel Xeon and from an AMD host with UE unmasked: a zero count
+// returns a denormal operand unchanged on Intel, and AMD raises UE.
+#[test]
+fn scale_by_a_zero_count_returns_the_operand_without_exceptions() {
+    let denormal = Extended {
+        sign_exponent: 0x8000,
+        significand: 0x413E_A763_4D79_1317,
+    };
+    for zero in [Extended::zero(false), Extended::zero(true)] {
+        assert_eq!(
+            extended::scale(denormal, zero),
+            Computed::Finished(denormal, Exceptions::NONE)
+        );
+    }
+    // A fractional count truncates to zero but still goes through rounding, so an
+    // unmasked UE sees the tiny result.
+    let half = x(false, -1, 1 << 63);
+    assert!(matches!(
+        extended::scale(denormal, half),
+        Computed::Unfinished(_)
+    ));
+}
