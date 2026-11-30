@@ -22,12 +22,14 @@ macro_rules! native {
     ($name:ident, [$($load:literal),*], $op:literal, [$($pop:literal),*]) => {
         fn $name(a: [u8; 10], b: [u8; 10]) -> f64 {
             let cw = 0x037Fu16;
+            let mut caller_cw = 0u16;
             let start = Instant::now();
             // SAFETY: the pointers name live buffers of at least 10 and 2
             // bytes, and the loop leaves the x87 stack empty.
             unsafe {
                 asm!(
                     "/* {a} {b} */",
+                    "fnstcw word ptr [{ocw}]",
                     "fninit",
                     "fldcw word ptr [{cw}]",
                     "2:",
@@ -37,6 +39,8 @@ macro_rules! native {
                     $($load,)* $op, $($pop,)*
                     "dec {n}",
                     "jnz 2b",
+                    "fldcw word ptr [{ocw}]",
+                    ocw = in(reg) &mut caller_cw,
                     cw = in(reg) &cw,
                     a = in(reg) &a,
                     b = in(reg) &b,

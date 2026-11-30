@@ -47,7 +47,7 @@ the value comparison.
 
 | Instruction | Case | Intel | AMD |
 |---|---|---|---|
-| FSIN, FCOS, FSINCOS, FPTAN, F2XM1, FYL2X, FYL2XP1, FPATAN | finite operands | matches the library (bit for bit on 1.3 million executions on a Xeon) | 6 to 33 percent of sampled finite operands return different bits or a different C1, depending on the instruction (measured with 80,000 cases per configuration; no ulp distance was computed) |
+| FSIN, FCOS, FSINCOS, FPTAN, F2XM1, FYL2X, FYL2XP1, FPATAN | finite operands | matches the library (bit for bit on 80,000 operand pairs per configuration on a Xeon, with all four rounding controls, and masked and unmasked, including the non-finite operands the generator draws) | 6 to 33 percent of sampled finite operands return different bits or a different C1, depending on the instruction (measured with 80,000 cases per configuration; no ulp distance was computed) |
 | FSCALE with UE unmasked | denormal ST(0), count exactly zero | returns ST(0) unchanged, DE only | raises UE and adjusts the exponent |
 
 AMD results are identical from K8 through Zen 4 on every configuration of a
@@ -57,9 +57,11 @@ the FSCALE cases and does not fail the run.
 
 ## Comparing hosts
 
-Each configuration line ends with a `digest`: a hash of every hardware result
-(ST(0), ST(1), exception flags and condition codes) on the operands that
-configuration ran. The operands come from a fixed seed, so two hosts that run
+Each configuration line of the value, arithmetic and memory blocks ends with a
+`digest`: a hash of the hardware results on the operands that configuration ran
+(the registers and the full status word, DE included; the memory blocks add the
+bytes stored). FBSTP, FBLD, FXAM, FABS, FCHS, the comparisons and the constant
+loads print a verdict and no digest. The operands come from a fixed seed, so two hosts that run
 the same `cases` count and print the same digest returned the same bits. Run
 the same count everywhere to compare.
 

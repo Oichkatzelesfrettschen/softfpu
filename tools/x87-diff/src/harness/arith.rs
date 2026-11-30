@@ -261,6 +261,10 @@ pub fn memory(cases: u64, examples: usize) -> bool {
         ("fisttp64", crate::harness::hw::fisttp64, 8, true),
     ];
     for (name, run, width, truncate) in stores {
+        if truncate && !std::arch::is_x86_feature_detected!("sse3") {
+            println!("skip    {name:<9} the host lacks SSE3");
+            continue;
+        }
         let (mut bad, mut first, mut n) = (0u64, vec![], 0u64);
         let mut dig = crate::harness::FNV_BASIS;
         for _ in 0..cases {
@@ -426,8 +430,26 @@ pub fn memory(cases: u64, examples: usize) -> bool {
         let (mut bad, mut first, mut n) = (0u64, vec![], 0u64);
         let mut dig = crate::harness::FNV_BASIS;
         for _ in 0..cases {
-            let a = match r.below(3) {
+            let a = match r.below(4) {
                 0 => operand(&mut r, 0x7FFE),
+                // A tie at the target precision just around the smallest normal: the rounded
+                // result sits on the tininess boundary for before and after rounding.
+                1 => {
+                    let precision: u32 = if double { 53 } else { 24 };
+                    let min_normal = if double { 0x3FFF - 1022 } else { 0x3FFF - 126 };
+                    let significand = (r.next() | 1 << 63) & !((1u64 << (64 - precision)) - 1)
+                        | 1u64 << (63 - precision);
+                    let significand = if r.below(2) == 0 {
+                        !0 << (64 - precision) | 1 << (63 - precision)
+                    } else {
+                        significand
+                    };
+                    Extended {
+                        sign_exponent: (r.next() as u16 & 0x8000)
+                            | (min_normal - r.below(3) as u16),
+                        significand,
+                    }
+                }
                 _ => {
                     let centre = if double { 0x3FFF - 1022 } else { 0x3FFF - 126 };
                     let e = (centre + r.below(110) as i32 - 55) as u16;
@@ -538,17 +560,19 @@ pub fn memory(cases: u64, examples: usize) -> bool {
 }
 
 // Runs FCOMI or FUCOMI on a and b after setting OF and SF, and returns CF, ZF,
-// PF, OF, SF and the status word. The instruction clears OF, SF and AF.
+// PF, OF, SF and the status word. The instruction clears OF and SF; AF is not read.
 fn comi(signalling: bool, a: Extended, b: Extended) -> ([u8; 5], u16) {
     use core::arch::asm;
     let (a, b, cw) = (a.to_bytes(), b.to_bytes(), 0x037Fu16);
     let mut save = [0u8; 108];
+    let mut caller_cw = 0u16;
     let (mut cf, mut zf, mut pf, mut of, mut sf) = (0u8, 0u8, 0u8, 0u8, 0u8);
     // SAFETY: each pointer names a live buffer of the size the instruction uses.
     unsafe {
         macro_rules! go {
             ($ins:literal) => {
                 asm!(
+                    "fnstcw word ptr [{ocw}]",
                     "fninit",
                     "fldcw word ptr [{cw}]",
                     "fld tbyte ptr [{b}]",
@@ -562,6 +586,8 @@ fn comi(signalling: bool, a: Extended, b: Extended) -> ([u8; 5], u16) {
                     "seto {of}",
                     "sets {sf}",
                     "fnsave [{s}]",
+                    "fldcw word ptr [{ocw}]",
+                    ocw = in(reg) &mut caller_cw,
                     cw = in(reg) &cw,
                     a = in(reg) &a,
                     b = in(reg) &b,

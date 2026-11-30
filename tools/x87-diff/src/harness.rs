@@ -537,7 +537,7 @@ fn check(cases: u64) -> bool {
                         && unmasked
                         && a.exponent() == 0
                         && !a.is_zero()
-                        && (b.is_zero() || b.exponent() < 0x3FFF);
+                        && b.is_zero();
                     if bad.iter().any(|&x| x) {
                         if split {
                             t.split += 1;
@@ -888,6 +888,28 @@ fn dump() {
             h.sw >> 10 & 1,
             h.sw >> 9 & 1,
             h.sw >> 8 & 1
+        );
+    }
+    println!("FSCALE by +0 with OE and UE unmasked (ST(0) and the status word)");
+    let ops: &[(&str, Extended)] = &[
+        ("denormal", ext(false, 0, 1)),
+        ("pseudo-denormal", ext(false, 0, 1 << 63)),
+        ("unnormal", ext(false, 0x3FFF, 1)),
+        ("normal", ext(false, 0x3FFF, 1 << 63)),
+        ("sNaN", ext(false, 0x7FFF, 0xA000_0000_0000_0000)),
+    ];
+    for (n, x) in ops {
+        let h = hw::fscale(
+            0x037F & !0x18,
+            x.to_bytes(),
+            ext(false, 0, 0).to_bytes(),
+            [0; 10],
+        );
+        println!(
+            "  {n:<16} {} -> {} sw={:04x}",
+            fmt(*x),
+            fmt(reg(h.st[0])),
+            h.sw & 0x43FF
         );
     }
     println!("constants by rounding control (nearest, down, up, zero)");

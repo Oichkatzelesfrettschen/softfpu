@@ -33,15 +33,20 @@ macro_rules! sequence {
         pub fn $name(cw: u16, a: [u8; 10], b: [u8; 10], m: [u8; 10]) -> Hw {
             let mut save = [0u8; 108];
             let (cw, mut mem) = (cw, m);
+            let mut caller_cw = 0u16;
             // SAFETY: each pointer names a live buffer of at least the size
             // the instruction reads or writes (10 bytes, 2 bytes, 108 bytes).
             unsafe {
                 asm!(
                     "/* {a} {b} {m} */",
+                    "fnstcw word ptr [{ocw}]",
                     "fninit",
                     "fldcw word ptr [{cw}]",
                     $($line,)+
                     "fnsave [{s}]",
+                    // FNSAVE leaves the FPU initialized; give the caller its control word back.
+                    "fldcw word ptr [{ocw}]",
+                    ocw = in(reg) &mut caller_cw,
                     cw = in(reg) &cw,
                     a = in(reg) &a,
                     b = in(reg) &b,
