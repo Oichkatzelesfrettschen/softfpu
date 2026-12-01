@@ -39,15 +39,30 @@ and pseudo-NaNs. The comparisons and FRNDINT use canonical operands.
 
 ## Calibration
 
-A deliberate fault in a kernel must fail the run. Changing the last bit of
-the π constant fails `fldpi`, swapping a quotient bit of FPREM fails the
-condition-code comparison, and adding a rounding bit to the FSCALE count fails
-the value comparison.
+A deliberate fault in a kernel or in the harness's own model must fail the run.
+Twelve faults were injected one at a time and each run exited 1; the table lists
+eight of them, and the other four are not recorded in the repository.
+
+| Fault | Fails |
+|---|---|
+| last bit of the π constant | `fldpi` |
+| a quotient bit of FPREM | condition-code comparison |
+| a rounding bit added to the FSCALE count | value comparison |
+| the DE rule drops the IE and ZE precedence | arithmetic flags |
+| the DE rule tests the wrong denormal exponent | arithmetic flags |
+| FST tininess judged before rounding | FST flags |
+| FCOMI maps "less" to all-zero flags | FCOMI flags |
+| FLD denormal flag ignores the fraction | FLD flags |
+
+The harness leaves some outcomes unchecked: the x87 stack-top field of the
+status word, and the exact AMD result of FSCALE by a zero count with UE
+unmasked (it counts as `split=zero`). `FISTTP` is skipped when the CPU lacks
+SSE3, and each skip prints a line.
 ## Vendor splits
 
 | Instruction | Case | Intel | AMD |
 |---|---|---|---|
-| FSIN, FCOS, FSINCOS, FPTAN, F2XM1, FYL2X, FYL2XP1, FPATAN | finite operands | matches the library (bit for bit on 80,000 operand pairs per configuration on a Xeon, with all four rounding controls, and masked and unmasked, including the non-finite operands the generator draws) | 6 to 33 percent of sampled finite operands return different bits or a different C1, depending on the instruction (measured with 80,000 cases per configuration; no ulp distance was computed) |
+| FSIN, FCOS, FSINCOS, FPTAN, F2XM1, FYL2X, FYL2XP1, FPATAN | finite operands | matches the library (bit for bit on 20,000 operand pairs under each of four rounding controls, 80,000 cases per configuration, on a cloud-VM Xeon, with all four rounding controls, and masked and unmasked, including the non-finite operands the generator draws) | 6 to 33 percent of sampled finite operands return different bits or a different C1, depending on the instruction (measured with 80,000 cases per configuration; no ulp distance was computed) |
 | FSCALE with UE unmasked | denormal ST(0), count exactly zero | returns ST(0) unchanged, DE only | raises UE and adjusts the exponent |
 
 AMD results are identical from K8 through Zen 4 on every configuration of a
