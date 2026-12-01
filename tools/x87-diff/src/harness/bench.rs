@@ -455,13 +455,14 @@ pub fn run() {
 }
 
 // Runs a chain of dependent instructions alone, so `perf stat -e cycles:u` around
-// the process counts latency in core cycles. Each of the ITERATIONS passes holds
-// sixteen instructions. FADD, FMUL and FDIV feed their result back through ST(0)
+// the process counts latency in core cycles. Each of the `passes` (two million
+// by default) holds sixteen instructions. FADD, FMUL and FDIV feed their result back through ST(0)
 // with a second operand that leaves the value in the normal range (a tiny
 // increment, 1.0 and 1.0); FRNDINT rounds an integer. FXAM and FCOM write no
 // register, so they have no chain: their run reports throughput on a fixed
-// operand. `nop` runs the loop and setup alone, for the baseline.
-pub fn chain(op: &str) {
+// operand. `nop` with one pass measures process start and setup alone, the baseline
+// the instruction counts subtract.
+pub fn chain(op: &str, passes: u64) {
     let one = ext(1.0).to_bytes();
     let two = ext(2.0).to_bytes();
     let tiny = ext(1.0e-9).to_bytes();
@@ -484,7 +485,7 @@ pub fn chain(op: &str) {
                     a = in(reg) &one,
                     b = in(reg) &tiny,
                     t = in(reg) &two,
-                    n = inout(reg) ITERATIONS => _,
+                    n = inout(reg) passes => _,
                     out("st(0)") _, out("st(1)") _, out("st(2)") _, out("st(3)") _,
                     out("st(4)") _, out("st(5)") _, out("st(6)") _, out("st(7)") _,
                     options(nostack),
@@ -517,5 +518,5 @@ pub fn chain(op: &str) {
             std::process::exit(2);
         }
     }
-    println!("chain {op} {} instructions", 16 * ITERATIONS);
+    println!("chain {op} {} instructions", 16 * passes);
 }
