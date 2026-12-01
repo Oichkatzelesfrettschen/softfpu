@@ -156,5 +156,31 @@ On a Zen 3 core, with operands 0.7 and 1.3 except F2XM1 (0.3), FYL2X (3.7 and
 
 The loops overlap iterations, so the counts are throughput, which is why
 several fall below Fog's latency ranges. FADD, FMUL, FDIV, FRNDINT, FXAM and
-FCOM cost less than the load and pop around them and read as zero, so this
-method does not measure them; a dependent chain would.
+FCOM cost less than the load and pop around them and read as zero in that
+method, so `x87-diff chain <instruction>` measures them another way.
+
+### Dependent chains
+
+`chain` runs sixteen copies of one instruction per loop pass with no load or
+pop between them, two million passes, under `perf stat -x, -e cycles:u`.
+FADD, FMUL and FDIV feed ST(0) back into the next copy (second operands
+1e-9, 1.0 and 1.0, which keep ST(0) in the normal range) and FRNDINT rounds
+the integer 2.0, so each count is latency. FXAM and FCOM write no register
+the next copy reads, so their counts are throughput. `chain nop` runs the
+same loop with no instruction; the table subtracts its median (2.29 million
+cycles of loop and process start) and divides by 32 million instructions.
+Median of three runs on a Zen 3 core:
+
+| Instruction | Cycles | Agner Fog, Zen 3 |
+|---|---|---|
+| FADD | 6.48 | latency 6 to 7 |
+| FMUL | 6.49 | latency 6 to 7 |
+| FDIV | 15.44 | latency 15 |
+| FRNDINT | 4.42 | latency 4 |
+| FXAM (throughput) | 0.44 | reciprocal throughput 0.5 |
+| FCOM (throughput) | 0.94 | reciprocal throughput 1 |
+
+All six land within 0.5 cycles of Fog's figures, which checks the chain
+method on a second class of instruction. The operands are fixed, so the
+counts say nothing about operand-dependent cases such as FDIV by a
+non-trivial divisor.
