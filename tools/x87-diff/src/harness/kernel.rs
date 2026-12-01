@@ -151,7 +151,13 @@ fn signal_codes() -> bool {
                 clean = false;
                 "MISMATCH"
             }
-            None => "observed",
+            // A signal must arrive: a non-positive code means the child
+            // exited normally or crashed.
+            None if code > 0 => "observed",
+            None => {
+                clean = false;
+                "NO SIGNAL"
+            }
         };
         println!(
             "kernel  SIGFPE {:<2} si_code={code:<3} expected={:?} {verdict}",
@@ -226,23 +232,26 @@ extern "C" fn clobber(_: c_int) {
     }
 }
 
-fn pin_to_cpu0() {
+fn pin_to_cpu0() -> bool {
     // SAFETY: the set is zero-initialized and sized by the libc type.
     unsafe {
         let mut set: libc::cpu_set_t = core::mem::zeroed();
         libc::CPU_SET(0, &mut set);
-        libc::sched_setaffinity(0, core::mem::size_of::<libc::cpu_set_t>(), &set);
+        libc::sched_setaffinity(0, core::mem::size_of::<libc::cpu_set_t>(), &set) == 0
     }
 }
 
 fn preservation() -> bool {
     let mut clean = true;
-    pin_to_cpu0();
+    if !pin_to_cpu0() {
+        println!("kernel  preservation: pinning to CPU 0 FAILED");
+        return false;
+    }
     // A second thread on the same CPU runs x87 code that overwrites the registers.
     let run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let flag = run.clone();
     let rival = std::thread::spawn(move || {
-        pin_to_cpu0();
+        let pinned = pin_to_cpu0();
         while flag.load(std::sync::atomic::Ordering::Relaxed) {
             // SAFETY: balanced stack, no memory operands.
             unsafe {
@@ -252,6 +261,7 @@ fn preservation() -> bool {
                     options(nostack));
             }
         }
+        pinned
     });
     let before = load_state();
     for _ in 0..300 {
@@ -260,7 +270,11 @@ fn preservation() -> bool {
     }
     let after = save_state();
     run.store(false, std::sync::atomic::Ordering::Relaxed);
-    rival.join().expect("rival thread");
+    let rival_pinned = rival.join().expect("rival thread");
+    if !rival_pinned {
+        println!("kernel  preservation: rival pinning to CPU 0 FAILED");
+        clean = false;
+    }
     let same = architectural(&before) == architectural(&after);
     println!(
         "kernel  context switches (300 yields and sleeps, a rival x87 thread on the same CPU): {}",
