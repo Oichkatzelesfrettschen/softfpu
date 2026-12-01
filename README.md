@@ -1,5 +1,13 @@
 # softfpu
 
+> **Fork.** This fork of [robertothais/softfpu](https://github.com/robertothais/softfpu)
+> adds what the upstream project chose to leave out (upstream issue 2 and PR 3):
+> the x86 functions `extended::classify`, `constant`, `abs`, `negate` and
+> `relation_codes`; the hardware differential harness `tools/x87-diff`; the
+> read-only kernel probe `tools/x87-kmod`; per-CPU results in
+> `doc/hardware-results`; and `doc/8087-differences.md`. The kernels follow
+> upstream, whose last merge here is 0.2.4.
+
 softfpu implements 32-, 64- and 80-bit floating-point arithmetic in safe Rust.
 Addition, subtraction, multiplication, division and square root are correctly
 rounded and report exception flags. The library uses only `core` and requires no
