@@ -1,0 +1,21 @@
+{"id":"T01","title":"Audit softfpu x87 coverage and gaps","state":"verified","evidence":"doc/claims.md CL-01..CL-12"}
+{"id":"T02","title":"asm! hardware differential harness (tools/x87-diff)","state":"verified","evidence":"CI job and local runs, exit 0; calibration table in tools/x87-diff/README.md"}
+{"id":"T03","title":"Missing instructions: FXAM, constants, FABS, FCHS, compare codes, FIST/FILD/FLD/FST, FCOMI","state":"verified","evidence":"tests in src/x86/tests.rs; harness rows"}
+{"id":"T04","title":"TestFloat run and coverage","state":"verified","evidence":"CI TestFloat job green"}
+{"id":"T05","title":"Per-CPU hardware results","state":"verified","evidence":"doc/hardware-results/"}
+{"id":"T06","title":"Kernel-mediated checks from user mode","state":"verified","evidence":"x87-diff kernel, Zen 3 output retained"}
+{"id":"T07","title":"Read-only kernel-mode probe (tools/x87-kmod)","state":"verified","evidence":"guest log retained; gate-off loads fail with EPERM"}
+{"id":"T08","title":"Cycle counts and Agner Fog comparison (core cycles and dependent chains)","state":"verified","evidence":"tools/x87-diff/README.md; reviewed by agy neon xhigh"}
+{"id":"T09","title":"8087/80287 manual differences","state":"verified","evidence":"doc/8087-differences.md; silicon unmeasured (CL-11)"}
+{"id":"T10","title":"Survey uploads to x87survey.org","state":"verified","evidence":"doc/survey-results/README.md; counter 7 to 14"}
+{"id":"T11","title":"Upstream issue 1 (FSCALE zero count)","state":"verified","evidence":"fixed upstream in 0.2.4, closed by the maintainer"}
+{"id":"T12","title":"Upstream proposal: issue 2, PRs 3-5","state":"superseded","reason":"maintainer declined; PR 3 closed by maintainer; PRs 4 and 5 withdrawn by us"}
+{"id":"T13","title":"Merge upstream 0.2.4 into the fork","state":"verified","evidence":"fork PR 6"}
+{"id":"T14","title":"Adversarial reviews (agy neon): harness, API, kernel probe, cycle claims","state":"verified","evidence":"findings fixed in fork PRs 8, 9, 10, 11"}
+{"id":"T15","title":"Doctrine: Obligations and termination, accountability ledger, Stop hook","state":"implemented, unverified","reason":"in the dotfiles repo; the hook fired in this session; the doctrine PR is part of the close-out"}
+{"id":"T16","title":"Fork note and claims, ledger, handoff","state":"verified","evidence":"this change"}
+{"id":"O1","title":"Bare-metal Intel survey run","state":"blocked","reason":"no bare-metal Intel host on the mesh","resume":"run the author binary on a physical Intel PC and upload results.jsn"}
+{"id":"O2","title":"#NM and XSAVE kernel probe","state":"deferred","reason":"needs a separate arming token and the owner go-ahead","resume":"write CR0.TS behind arm token, run only in a throwaway guest"}
+{"id":"O3","title":"Dependent chains for FSCALE and FSQRT","state":"deferred","reason":"not requested","resume":"add ops to x87-diff chain"}
+{"id":"O4","title":"More Intel generations through free cloud tiers","state":"blocked","reason":"waiting on the owner spreadsheet or a Kaggle go-ahead","resume":"download the release binary in a notebook cell and run it"}
+{"id":"O5","title":"Optional upstream issues (vendor split note; test-only expectations)","state":"deferred","reason":"owner has not said file them","resume":"open each issue with evidence and falsifier"}
